@@ -34,7 +34,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * どちらも @WrapOperation なので重ねがけで動く。CrazyAE はクラフト状況の画面を @Overwrite しているが、
  * 最後に super.detectAndSendChanges() を呼ぶので、こちらの処理は通る。</p>
  */
-@Mixin(value = ContainerCraftingCPU.class, remap = false)
+@Mixin(value = ContainerCraftingCPU.class, remap = false,priority = 1100)
 public abstract class ContainerCraftingCPUMixin {
 
     /** 送信を何回見送るか（残り） */
