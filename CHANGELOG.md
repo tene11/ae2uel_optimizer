@@ -1,5 +1,27 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Crafting CPUs: remember patterns whose ingredient check failed until items come back to the CPU (`crafting.cacheCraftCheckFailures`), and look up the per-pattern target queue without hashing the pattern (`crafting.identityMediumQueue`). Big jobs with many waiting patterns (for example plans from AE2-VM) get lighter.
+- Crafting CPUs: spread patterns evenly over their targets (`crafting.fairMediumOrder`). All CPUs on a network share one target queue per pattern, and each refill starts one target later.
+- Crafting status screen: count the scheduled amounts once per update instead of scanning every task for each item (`crafting.cpuGuiFastPending`).
+- ME terminals (client, for FPS): re-sort at most every 250 ms while only the contents change (`terminal.resortIntervalMillis`, also the fluid terminal), build the search text/pattern/settings once per re-sort (`terminal.fastSearch`), stop re-sending the same search text to JEI (`terminal.skipSameJeiText`), share each item type's display name between screens (`terminal.shareItemNames`), and stop copying the drawn ItemStack of every slot on every frame (`terminal.cacheSlotStacks`).
+
+### Fixed
+- Crafting CPUs kept the target queues of finished jobs forever.
+- The first interfaces/machines in a pattern's target list got most of the work, especially with several CPUs crafting the same pattern.
+
+### 追加
+- クラフト CPU：材料チェックに失敗したパターンを、CPU にアイテムが戻ってくるまで覚えておく（`crafting.cacheCraftCheckFailures`）、パターンごとの送り先の列をハッシュ計算なしで引く（`crafting.identityMediumQueue`）。待ちのパターンが多い大きなジョブ（AE2-VM の計算結果など）が軽くなります。
+- クラフト CPU：パターンを送り先に均等に配る（`crafting.fairMediumOrder`）。網の CPU で送り先の列を1つにし、列を作り直すたびに先頭をずらします。
+- クラフト状況の画面：「予定」の数を、アイテムごとに全タスクを調べ直さず、送るたびに1回だけ数える（`crafting.cpuGuiFastPending`）。
+- ME ターミナル（クライアント、FPS 向け）：中身が変わっただけのときの並べ直しを 250ms に1回までにする（`terminal.resortIntervalMillis`、液体ターミナルも）、検索文字・正規表現・設定値を並べ直し1回につき1回だけ作る（`terminal.fastSearch`）、同じ検索文字を JEI に送り直さない（`terminal.skipSameJeiText`）、アイテムの表示名を画面どうしで共有する（`terminal.shareItemNames`）、スロットの描画で毎フレーム ItemStack をコピーしない（`terminal.cacheSlotStacks`）。
+
+### 修正
+- クラフト CPU が、終わったジョブの送り先の列をずっと持ち続けていた。
+- パターンの送り先の一覧で、最初のほうのインターフェース・機械にばかり仕事が集まる（同じパターンを複数の CPU で流すと特に）。
+
 ## [1.0.0] - 2026-11-27
 
 First release. / 最初のリリース。

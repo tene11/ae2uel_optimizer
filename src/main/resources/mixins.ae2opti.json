@@ -12,11 +12,18 @@
     "CraftingGridCacheMixin",
     "EnergyGridCacheMixin",
     "GridConnectionMixin",
+    "MECraftingInventoryMixin",
     "PartP2PFEPowerInputMixin",
     "PartP2PFEPowerMixin",
     "TickHandlerMixin"
   ],
-  "client": [],
+  "client": [
+    "AEItemStackClientMixin",
+    "GuiFluidTerminalMixin",
+    "InternalSlotMEMixin",
+    "ItemRepoMixin",
+    "Size1SlotMixin"
+  ],
   "server": [],
   "injectors": {
     "defaultRequire": 1

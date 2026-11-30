@@ -18,7 +18,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * mixins.ae2opti*.json（本体・Better P2P・DE・PackagedDraconic）の "plugin"。cfg の {@code mixins} カテゴリを見て、オフになっている mixin を適用しない。
+ * mixins.ae2opti*.json（本体・ターミナル・Better P2P・DE・PackagedDraconic）の "plugin"。cfg の {@code mixins} カテゴリを見て、オフになっている mixin を適用しない。
  *
  * <p>late mixin が読み込まれる時点では、Forge の @Config（{@link AE2OptiConfig}）はまだ読み込まれていない。
  * そのため、ここでは config/ae2uel_optimizer.cfg を {@link Configuration} で直接読む。
@@ -52,10 +52,19 @@ public class AE2OptiMixinPlugin implements IMixinConfigPlugin {
     static {
         KEYS.put("EnergyGridCacheMixin", "energyGridCache");
         KEYS.put("CraftingCPUClusterMixin", "craftingCpuCluster");
+        KEYS.put("MECraftingInventoryMixin", "craftingCpuCluster");
         KEYS.put("CraftingGridCacheMixin", "craftingGridCache");
         KEYS.put("ContainerCraftingCPUMixin", "craftingCpuGui");
         KEYS.put("GridConnectionMixin", "gridConnection");
         KEYS.put("TickHandlerMixin", "tickHandler");
+        // ME ターミナル（クライアントだけ）
+        KEYS.put("ItemRepoMixin", "terminal");
+        KEYS.put("GuiFluidTerminalMixin", "terminal");
+        KEYS.put("AEItemStackClientMixin", "terminal");
+        KEYS.put("InternalSlotMEMixin", "terminal");
+        KEYS.put("Size1SlotMixin", "terminal");
+        // mixins.ae2opti.terminal.json（AE2Enhanced が無いときだけ読まれる）
+        KEYS.put("ItemRepoPatternMixin", "terminal");
         KEYS.put("PartP2PFEPowerMixin", "p2pFePower");
         KEYS.put("PartP2PFEPowerInputMixin", "p2pFePower");
         // mixins.ae2opti.betterp2p.json（Better P2P があるときだけ読まれる）

@@ -34,6 +34,9 @@ public class AE2OptiConfig {
     @Config.Comment("ME network (grid) bug fixes.")
     public static final GridFixes grid = new GridFixes();
 
+    @Config.Comment("ME terminal screen (client side) optimizations, for FPS.")
+    public static final Terminal terminal = new Terminal();
+
     @Config.Comment("Debug tools. Leave these off for normal play.")
     public static final Debug debug = new Debug();
 
@@ -156,6 +159,38 @@ public class AE2OptiConfig {
         public boolean skipCraftCheckWhenAllBusy = true;
 
         @Config.Comment({
+                "Remember patterns whose material check (canCraft) failed, and do not check them again",
+                "until items are added to the CPU (for example a crafted item comes back).",
+                "A failed check can only succeed after the CPU gets more items, so the result is the same as vanilla AE2UEL.",
+                "Helps most with big jobs where many patterns wait for intermediate items (for example plans from AE2-VM).",
+                "Needs mixins.craftingCpuCluster.",
+                "Turned off automatically while AE2Enhanced is installed (it already caches canCraft failures)."
+        })
+        public boolean cacheCraftCheckFailures = true;
+
+        @Config.Comment({
+                "Look up each crafting CPU's per-pattern target queue (visitedMediums) by object identity",
+                "instead of the pattern's hashCode/equals (heavy for some patterns, for example PackagedAuto).",
+                "The keys are the CPU's own task patterns, so the result is the same as vanilla AE2UEL.",
+                "Also clears the queues of finished jobs (vanilla keeps them forever).",
+                "Applies to CPUs built after the change (rejoin the world or rebuild the CPU).",
+                "Needs mixins.craftingCpuCluster."
+        })
+        public boolean identityMediumQueue = true;
+
+        @Config.Comment({
+                "Spread patterns evenly over the crafting targets (interfaces, machines) of a pattern.",
+                "Vanilla AE2UEL keeps a separate target queue in every crafting CPU and refills it from the first target,",
+                "so the first targets in the list get most of the work, especially with several CPUs crafting the same pattern.",
+                "With this on, all CPUs of an ME network share one queue per pattern (like modern AE2),",
+                "and each refill starts one target later than the last one.",
+                "Which target gets a pattern differs from vanilla AE2UEL; the amount crafted does not.",
+                "Includes crafting.identityMediumQueue. Sharing applies to CPUs built after the change",
+                "(rejoin the world or rebuild the CPU). Needs mixins.craftingCpuCluster and mixins.craftingGridCache."
+        })
+        public boolean fairMediumOrder = true;
+
+        @Config.Comment({
                 "Crafting CPU status screens (the CPU screen and the Crafting Status screen) normally send changes every tick.",
                 "With this on, they still update every tick, but after a heavy update (see cpuGuiSlowSendMicros)",
                 "or while the server is busy (see cpuGuiSlowMspt) they wait cpuGuiSlowInterval ticks before the next one.",
@@ -163,6 +198,13 @@ public class AE2OptiConfig {
                 "Needs mixins.craftingCpuGui."
         })
         public boolean cpuGuiAdaptiveUpdate = true;
+
+        @Config.Comment({
+                "Crafting CPU status screens: count the 'scheduled' (pending) amounts once per update,",
+                "instead of scanning every task of the CPU for each changed item. Same numbers as vanilla AE2UEL.",
+                "Helps with big jobs that have many tasks (for example plans from AE2-VM). Needs mixins.craftingCpuGui."
+        })
+        public boolean cpuGuiFastPending = true;
 
         @Config.Comment("Ticks between status screen updates while things are heavy. 1 = always every tick.")
         @Config.RangeInt(min = 1, max = 40)
@@ -319,6 +361,47 @@ public class AE2OptiConfig {
         public boolean skipUnloadedTileInit = true;
     }
 
+    public static class Terminal {
+        @Config.Comment({
+                "[T-1] When only the stored items changed (items coming in or going out, for example during crafting),",
+                "re-sort an ME terminal's list at most once per this many milliseconds instead of on every update packet.",
+                "Changes are never lost: the list is re-sorted as soon as the time has passed.",
+                "Searching, changing the sort order or the view mode still re-sorts right away.",
+                "Also for the fluid terminal. 0 = vanilla AE2UEL (re-sort on every packet). Needs mixins.terminal."
+        })
+        @Config.RangeInt(min = 0, max = 5000)
+        public int resortIntervalMillis = 250;
+
+        @Config.Comment({
+                "[T-2] While building an ME terminal's list, read the search settings, lower-case the search text,",
+                "split it into words and build the search pattern (regex) once, instead of once per item type.",
+                "Same results as vanilla AE2UEL. The pattern part is skipped while AE2Enhanced is installed (it caches the pattern itself).",
+                "Needs mixins.terminal."
+        })
+        public boolean fastSearch = true;
+
+        @Config.Comment({
+                "[T-2] In the JEI-synchronized search modes, do not send the search text to JEI again",
+                "when JEI's search box already shows it (JEI keeps it lower-cased, so case is ignored).",
+                "Needs mixins.terminal."
+        })
+        public boolean skipSameJeiText = true;
+
+        @Config.Comment({
+                "[T-3] Remember each item type's display name (and its lower-case form) once, shared by every ME terminal screen.",
+                "AE2 remembers the name per object, so the copies made for the 'craftable only' view (and the sort) built it again on every re-sort.",
+                "Names are rebuilt after changing the game language. Needs mixins.terminal."
+        })
+        public boolean shareItemNames = true;
+
+        @Config.Comment({
+                "[T-3] ME terminal slots reuse the ItemStack they draw (as long as the item type is the same)",
+                "instead of copying it (with all its NBT) several times per slot on every frame.",
+                "Turn this off if an item in a terminal slot shows something wrong (a mod changing the drawn stack). Needs mixins.terminal."
+        })
+        public boolean cacheSlotStacks = true;
+    }
+
     public static class Debug {
         @Config.Comment({
                 "[1-E] Detect quartz fiber crosstalk: log when a grid merge puts both the inner and the outer node",
@@ -356,7 +439,11 @@ public class AE2OptiConfig {
         @Config.RequiresMcRestart
         public boolean energyGridCache = true;
 
-        @Config.Comment("CraftingCPUCluster: crafting.throttleCpu, crafting.sharedGridBudget, crafting.cacheBusyMediums and crafting.skipCraftCheckWhenAllBusy.")
+        @Config.Comment({
+                "CraftingCPUCluster and MECraftingInventory: crafting.throttleCpu, crafting.sharedGridBudget, crafting.cacheBusyMediums,",
+                "crafting.skipCraftCheckWhenAllBusy, crafting.cacheCraftCheckFailures, crafting.identityMediumQueue",
+                "and crafting.fairMediumOrder."
+        })
         @Config.RequiresMcRestart
         public boolean craftingCpuCluster = true;
 
@@ -364,7 +451,7 @@ public class AE2OptiConfig {
         @Config.RequiresMcRestart
         public boolean craftingGridCache = true;
 
-        @Config.Comment("ContainerCraftingCPU: crafting.cpuGuiAdaptiveUpdate (status screen update interval).")
+        @Config.Comment("ContainerCraftingCPU: crafting.cpuGuiAdaptiveUpdate (status screen update interval) and crafting.cpuGuiFastPending.")
         @Config.RequiresMcRestart
         public boolean craftingCpuGui = true;
 
@@ -374,6 +461,13 @@ public class AE2OptiConfig {
         })
         @Config.RequiresMcRestart
         public boolean gridConnection = true;
+
+        @Config.Comment({
+                "ME terminal screens (client only): ItemRepo, GuiFluidTerminal, AEItemStack (display name), InternalSlotME and Size1Slot.",
+                "All terminal.* settings. The pattern cache part (ItemRepoPatternMixin) is never loaded while AE2Enhanced is installed."
+        })
+        @Config.RequiresMcRestart
+        public boolean terminal = true;
 
         @Config.Comment("TickHandler: grid.skipUnloadedTileInit.")
         @Config.RequiresMcRestart

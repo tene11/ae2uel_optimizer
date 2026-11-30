@@ -4,6 +4,8 @@ import appeng.api.networking.crafting.ICraftingMedium;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Queue;
 
 /**
  * CraftingGridCache に mixin で実装させる「ME網1つぶんの、クラフトCPU用の情報」の入れ物。
@@ -14,6 +16,7 @@ import java.util.List;
  *   <li>前のtickの集計（CPUごとの持ち時間＝均等割りの計算に使う）</li>
  *   <li>このtick「埋まっている」と分かった送り先（ICraftingMedium）の一覧</li>
  *   <li>パターン → 送り先の一覧の、同じオブジェクトかどうかで引くキャッシュ</li>
+ *   <li>網で1つにした、送り先の順番待ちの列（{@link MediumQueueMap}）</li>
  * </ul>
  */
 public interface CraftingBudgetHolder {
@@ -57,4 +60,13 @@ public interface CraftingBudgetHolder {
      * パターンが組み直されたとき（recalculateCraftingPatterns）に空にする。</p>
      */
     List<ICraftingMedium> ae2opti$getMediumsCached(ICraftingPatternDetails details);
+
+    /**
+     * パターン（同じオブジェクト） → 送り先の順番待ちの列。網のCPUで1つを使い回す（{@link MediumQueueMap}）。
+     * パターンが組み直されたとき（recalculateCraftingPatterns）に空にする。
+     */
+    Map<ICraftingPatternDetails, Queue<ICraftingMedium>> ae2opti$getMediumQueues();
+
+    /** パターン（同じオブジェクト） → 次に列を作るとき先頭にする位置（{@link MediumQueueMap}） */
+    Map<ICraftingPatternDetails, int[]> ae2opti$getMediumCursors();
 }

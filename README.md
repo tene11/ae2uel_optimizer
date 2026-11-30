@@ -39,7 +39,7 @@ Reuses the list of networks linked through quartz fibers and skips a useless sca
 
 ### Results
 
-Measured with flare (spark) on a late-game Nomi-CEu world, Cleanroom 0.7.14, singleplayer, same world, only AE2UEL Optimizer added or removed.
+For the test conditions and how it was measured, see [TESTING.md](TESTING.md).
 
 **Heavy autocrafting**
 
@@ -122,7 +122,7 @@ AE2UEL Optimizer は、AE2UELの動作を最適化、修正するmodです。**�
 
 ### 効果
 
-Nomi-CEu最終盤、Cleanroom 0.7.14、シングルプレイで、同じワールドでAE2UEL Optimizerの有無だけを変更しflare (spark) 計測。
+計測の条件と方法は [TESTING.md](TESTING.md) を見てください。
 
 **大量クラフト中**
 

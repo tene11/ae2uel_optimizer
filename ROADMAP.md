@@ -412,6 +412,55 @@
   - CrazyAE: `CraftingGridCache.onUpdateTick` の TAIL に `@Inject`（10 tick ごとに CPU 一覧を作り直す）。opti の HEAD／RETURN とは別の場所。
   - NAE2: `executeCrafting` の HEAD／RETURN に `@Inject`、`pushPattern` を `@WrapOperation`。重なりなし。
 - [ ] busy だったインターフェースや Packager を、同じ tick の中で再判定しないようにキャッシュできないか検討します。→ 候補A で対応
+- [x] **候補E：材料不足を覚える**（`crafting.cacheCraftCheckFailures`、既定オン）※実装済み・実機での確認待ち（2026-12-01）
+  - `executeCrafting` は毎 tick、全タスクに `canCraft`（材料のシミュレート取り出し）をする。AE2-VM で計算した大きなジョブでは、中間素材待ちのタスクが何百もあり、それを毎 tick 確かめ直していた。
+  - `canCraft` が false → true に変わるのは CPU の在庫が増えたときだけ。在庫を増やす入り口は `MECraftingInventory.injectItems` だけなので、そこで番号を1つ進め（`MECraftingInventoryMixin`）、CPU 側は「false だったときの番号」をパターンごとに覚える（`IdentityHashMap`、4096件で空にする）。番号が同じなら `canCraft` を呼ばずに false。結果は元と同じ。
+  - 候補C の false（送り先が全部埋まっている）は材料不足ではないので覚えない。`storeItems` で在庫が作り直されたら記録を捨てる。ジョブが終わったCPUは次の tick の頭で記録を捨てる。
+  - **AE2Enhanced があるときは自動でオフ**（`CanCraftCacheService` と同じことの二重がけになるため）。C と同じく起動ログに出す。
+  - 実装: `CraftingCPUClusterMixin.ae2opti$checkCanCraft`（C と1つの `@WrapOperation` にまとめた。spark 上の名前が `skipCanCraftWhenAllBusy` から変わる）、`MECraftingInventoryMixin`、`CraftingInventoryVersion`。
+  - modern AE2（`CraftingCpuLogic`）にはない、opti 独自の改良。
+- [x] **候補D：visitedMediums を IdentityHashMap にする**（`crafting.identityMediumQueue`、既定オン）※実装済み・実機での確認待ち（2026-12-01）
+  - 送り先を1つ試すたびに `visitedMediums.get(details)` が走り、パターンの `hashCode` / `equals` が重かった。鍵は `tasks` の鍵と同じオブジェクトなので、同じオブジェクトで引いても結果は同じ。CPU のコンストラクタの RETURN で差し替える（`@Mutable`）。
+  - AE2UEL は終わったジョブの `visitedMediums` を消さずに持ち続けていたので、ジョブが終わったCPUは次の tick の頭で空にする（`completeJob` の中で消すと、送り出し中に加工品がすぐ戻ってきたとき `visitedMediums.get(details)` が null になって落ちるため）。
+  - 補充のときの `cc.getMediums`（0.15%）は今回触っていない。AE2Enhanced がここを `@Redirect` しているので、`@WrapOperation` を重ねて大丈夫か確かめてから。
+  - modern AE2 は送り先の順番を網ごとに1つ（`CraftingProviderList` の `Iterators.cycle`）持つ。→ `executeCrafting` を書き直さずに、候補F で同じことをした。
+- [x] **候補F：送り先の偏りをなくす**（`crafting.fairMediumOrder`、既定オン）※実装済み・実機での確認待ち（2026-12-01）
+  - 偏りの原因（AE2UEL）: `visitedMediums` の列がCPUごとで、列を作り直すたびに送り先の一覧の1番目から並ぶ。同じ送り先を使うCPUが複数あるとどれも1番目から試し、仕事が少ないときは一覧の最初のほうの送り先ばかり使われる。
+  - 直し方: `visitedMediums` を自作の `MediumQueueMap` に差し替える（`executeCrafting` は `containsKey` / `get` / `put` しか呼ばないので、中身は書き換えない）。`updateCraftingLogic` の間は列を網で1つにし（`CraftingGridCacheMixin` が持つ）、`put` のたびに先頭を1つずつずらす。`get` は列が無くても null を返さない（途中で網の列が空にされても落ちないように）。網の列は `recalculateCraftingPatterns` で空にする。
+  - 結果の違い: どの送り先にパターンが行くかが変わる。作られる量は変わらない。
+  - AE2Enhanced・NAE2・AE2-VM の jar に `visitedMediums` を触るコードは無かった。`// 要ローカル検証`: CrazyAE。
+  - NBT から読み直したジョブのパターンは別のオブジェクトになるので、そのCPUだけ別の列になる（偏りが少し残るだけ）。
+  - 確認方法: 同じパターンの送り先（インターフェース＋機械）を3つ以上並べ、少ない数のクラフトを何回か流して、毎回同じ機械だけが動くことがないか見る。CPU を2つ以上使って同じパターンを同時に流し、機械が均等に使われるか見る。`crafting.fairMediumOrder=false`（CPU を組み直す）で元の偏りが出ることも比べる。
+- [ ] **CPU の順番による偏り**（未着手）: `CraftingGridCache.onUpdateTick` は毎 tick 同じ順（`HashSet` の順）で CPU を動かすので、空いた送り先はいつも順番が最初の CPU が先に取る。同じ送り先を使うジョブを複数の CPU で流すと、最初の CPU ばかり進む（opti なしの AE2UEL でも起きる。前に直した「時間予算で後回し」とは別）。直し方の案: CPU を回し始める位置を毎 tick 1つずつずらす（ループの `iterator()` を `@WrapOperation`）。CrazyAE は同じメソッドの TAIL に `@Inject` しているだけなのでぶつからない見込み。
+- 候補E・D の確認方法:
+  - 開発環境と本番 jar の両方で、`MECraftingInventoryMixin`・`CraftingCPUClusterMixin` の適用エラーが起動ログに出ないこと。AE2-VM・CrazyAE・AE2Enhanced（入れたときは E がオフになるログ）それぞれと一緒に起動できること。
+  - 中間素材が多い大きなジョブを流し、最後まで完了すること（途中で止まらない）。キャンセル・CPU を壊す・ワールドを入り直す、のあとも普通に動くこと。
+  - spark で `canCraft` の呼び出しが減り、`executeCrafting` ÷ `pushPattern` の比が その3（2.57倍）より下がること。`visitedMediums` まわりの `HashMap.get` と `PatternHelper.hashCode` / `equals` が消えること。
+- 次の候補（未着手）: modern AE2 のやり方で「シミュレートしてから取り出す」をやめ、「取り出してみて、足りなければ戻す」にする（`canCraft` と本番の取り出しの二度手間をなくす）。E を計測してから考える。電力を `pushPattern` の前に払ってしまう（送れなくても戻らない）のも、modern に合わせて直せる。
+
+### 大量クラフト中の計測 その4（2026-12-01、候補E・D・F を入れた版）
+
+- 条件: シングル（Cleanroom 0.7.16）、Server thread、約77秒、TPS 19.7、MSPT 中央値 26.6ms。AE2UEL v0.56.5、AE2-VM 1.1.0、NAE2・PackagedAuto・Lazy AE2 あり、AE2Enhanced なし。
+- AE2 全体（`TickHandler.onTick`）5.44%。一番重いのは GregTech の機械（17.3%）。
+- **`executeCrafting` ÷ `pushPattern` が 2.57倍 → 2.19倍**（`executeCrafting` 2.87%、`pushPattern` 1.31%）。`checkCanCraft` 0.30%（`canCraft` 本体 0.19%）、`cacheBusy` 0.29%、補充の `getMediums` 0.07%。`visitedMediums` の `HashMap.get`・`PatternHelper.hashCode` は消えた。
+- **新しく見つかったもの**: `CraftingCPUCluster.getItemStack` 0.97%（`isSameType` 0.59%）。クラフト状況の画面を開いていたときの `ContainerCraftingCPU.detectAndSendChanges` から。→ 下の「クラフト状況の画面の予定の数」で対応。
+- Lazy AE2 の Level Maintainer が `CraftingJob`・`submitJob` で `MECraftingInventory` を作る分が 0.28%（小さいので後回し）。
+- 同じ日の latest.log（CrazyAE 0.6.0.2・AE2Enhanced 1.7.5・NAE2 1.6.4・AE2UEL v0.56.7）で、opti の mixin の適用エラーは出ていない（`MECraftingInventoryMixin` を含む）。
+
+- [x] **クラフト状況の画面の「予定」の数を軽くする**（`crafting.cpuGuiFastPending`、既定オン）※実装済み・実機での確認待ち（2026-12-01）
+  - `getItemStack(what, PENDING)` は、変わったアイテム1つごとに全タスクの出力を `isSameType` で調べ直す（変わったアイテムの数 × タスクの数）。
+  - 送るたびに本家の `getListOfItem(list, PENDING)`（同じ集計）で一覧を1回だけ作り、`findPrecise` で引いた数を `what` のコピーに入れて返す。結果は元と同じ。
+  - 実装: `ContainerCraftingCPUMixin.ae2opti$fastPending`（`getItemStack` の呼び出しを `@WrapOperation`）。一覧は送信の間だけ持つ。
+  - 確認方法: タスクの多いジョブ（AE2-VM の計算結果など）を流しながらクラフト状況の画面を開き、「予定」の数が元と同じに動くこと。spark で `getItemStack` と `isSameType` が消えること。
+
+### 大量クラフト中の計測 その5（2026-12-01、opti 1.0.2：クラフト状況の画面の予定の数を入れた版）
+
+- 条件: Nomi-CEu（AE2UEL v0.56.5、AE2-VM 1.1.0）、Server thread、約51秒、TPS 19.2、MSPT 中央値 27.5ms。
+- **`executeCrafting` ÷ `pushPattern` が 2.19倍 → 1.91倍**（最初は 3.6倍）。
+- `getItemStack` 0.97% → 0.07%（`fastPending` 全体で 0.24%、うち `getListOfItem` 0.16%）。`detectAndSendChanges` 1.21% のうち 0.73% はパケットに書き込む `appendItem`（送る量そのものの重さ）。
+- [ ] **次の候補**: `DualityInterface.pushPattern` の `craftingList.contains(patternDetails)` が 0.36%（`pushPattern` 1.40% の約4分の1）。`ArrayList` を `PatternHelper.equals` / `FluidPatternDetails.equals`（入力・出力を中身まで比べる）で1つずつ比べている。CPU が渡すパターンはほとんど同じオブジェクトなので、`==` で先に探し、無いときだけ元の `contains` にする（結果は同じ）。
+- [ ] Lazy AE2 の Level Maintainer がジョブを作る分（`submitJob`・`CraftingJob` の `MECraftingInventory`）が 0.37%。優先度3 と同じ種類。
+- ターミナル画面（FPS）の効果は、クライアント（Render thread）の spark で測る。
 
 ## 優先度3：AE2 Fluid Crafting の Fluid Level Maintainer（4.1%）
 
@@ -534,6 +583,33 @@
 - Better P2P 以外にも、P2P を触る Mod と競合しないか確認します。`// 要ローカル検証`
 - Draconic の `long` での書き込みは、AE2Enhanced ではリフレクションで内部のフィールドを直接書き換えています。DE の公開 API（`IExtendedRFStorage`）は読み取り専用です。そのため壊れやすく、採用するかは慎重に判断します。
 - AE2Enhanced は GPL-3.0 です。設計の参考にとどめ、コードは流用しません。
+
+## 優先度4.5：ME ターミナル画面（クライアント、FPS）
+
+手元のネットワークは約2000種類。ターミナルでは TPS より FPS の低下が大きい。すべてクライアントだけの mixin（`mixins.ae2opti.json` の `"client"`、`mixins.terminal` でまとめて外せる）。
+
+- [x] **[T-1] 並べ直しの回数を減らす**（`terminal.resortIntervalMillis`、既定 250ms）※実装済み・実機での確認待ち（2026-12-01）
+  - `GuiMEMonitorable.postUpdate` はパケットが届くたびに `ItemRepo.updateView` を呼び、`changed` なら全部を並べ直す。クラフト中は1秒に何回も届く。
+  - `updateView` の中の `changed` の読み出しを `@ModifyExpressionValue` し、「中身が変わった」だけが理由なら前の並べ直しから指定の時間たつまで false に見せる。`changed` の印は残るので、`updateScreen` が毎 tick 呼ぶ `updateView` で、時間がたったら必ず並べ直される。検索・並べ替え・表示の切り替え（`resort`）はすぐ。
+  - `postUpdate` 自体は触らない。AE2Enhanced はここの `updateView` の前を `@Inject` で止めている（そもそも呼ばない）ので、重ならない。
+  - 液体ターミナル（`GuiFluidTerminal`）は `FluidRepo` に `changed` が無く、`updateScreen` からも呼ばれないので、`postUpdate` の `updateView` を `@WrapOperation` で待たせ、`updateScreen` の頭でまとめて1回やる。
+  - 違い: 画面を開いた直後、最初のパケットのあと最大 250ms は一覧が途中までに見えることがある。
+- [x] **[T-2] `addIAE` の無駄を消す**（`terminal.fastSearch`、`terminal.skipSameJeiText`）※実装済み・実機での確認待ち（2026-12-01）
+  - 1件ごとにやり直していた、`SEARCH_TOOLTIPS` の設定値の読み込み（`updateView` ごとに1回）・検索文字の `toLowerCase`・検索語の `split`・`Pattern.compile`（呼び出し2か所それぞれ、例外も覚える）を使い回す。結果は元と同じ。
+  - `Pattern.compile` は AE2Enhanced が `@Redirect` でキャッシュしているので、別の設定 `mixins.ae2opti.terminal.json`（`ItemRepoPatternMixin`）にし、AE2Enhanced が**無い**ときだけ読み込む（`AE2OptiMixinLoader`）。AE2Enhanced の `addIAE` HEAD（空検索の近道）・`List.sort` の `@Redirect` とは別の場所。
+  - JEI 連動モードの `updateJEI` は、JEI の検索欄がすでに同じ文字（大文字小文字は無視。JEI は小文字にして持つ）なら呼ばない。違う文字なら今までどおり送るので、結果は同じ。
+- [x] **[T-3] 共通キャッシュ**（`terminal.shareItemNames`、`terminal.cacheSlotStacks`）※実装済み・実機での確認待ち（2026-12-01）
+  - 置き場所: `AESharedItemStack` は AE2 のパッケージの中だけのクラスで、外から型を書けない。代わりに、その中身の定義の `ItemStack`（`getDefinition()`、種類＋NBT ごとに1つ）を鍵にした `WeakHashMap` にした（`ae2opti.client.ClientItemNames`）。`ItemStack` は `equals` を上書きしていないので、同じオブジェクトかどうかで引く。全画面で共有、AE2 がその種類を使わなくなれば消える。
+  - 表示名: AE2 は `AEItemStack` のオブジェクトごとに覚えるが、コピー（「クラフト可能だけ表示」の `is.copy()`）には引き継がれず、並べ直すたびに作り直していた。`getDisplayName` の HEAD で共有の名前を渡し、作ったら覚える。言語を変えたら作り直す。メインスレッド以外からは使わない。
+  - 小文字の表示名: `addIAE` の2つめの `toLowerCase` を、共有の名前と同じオブジェクトなら1回だけ作って使い回す。
+  - 描画用の `ItemStack`: `asItemStackRepresentation()` そのものは変えない（AE2 や他の Mod は新しいコピーが返ると思って使っている）。`InternalSlotME.getStack` の中だけ、スロットごとに最後のコピーを使い回す（定義が同じオブジェクト・数が書き換えられていない間）。さらに `Size1Slot.getStack` は数がすでに1ならコピーしない。1スロット1フレームあたりのコピーが2〜3回 → 0回。
+  - Mod 名は `getRegistryName().getNamespace()` を読むだけ（新しく作るものが無い）なので、覚えても効果がほぼ無く、今回は入れていない。
+- **不具合（2026-12-01、修正済み）**: `ItemRepoMixin.ae2opti$cachedSetting` の対象を `getSetting(Ljava/lang/Enum;)` と書いていたが、正しくは `getSetting(Lappeng/api/config/Settings;)`。注入に失敗して `ItemRepo` が読み込めなくなり、ME ターミナル（クラフトターミナル）が開けなかった（Nomi-CEu、AE2UEL v0.56.5、AE2Enhanced なし）。そのあと `InternalSlotMEMixin` に念のため `IAEStack` 側の書き方を足したら、`@WrapOperation` の第1引数は呼び出し側の型（`IAEItemStack`）と完全に同じでないといけないため適用に失敗し、`InternalSlotME` が読み込めずに同じくターミナルが開けなくなった（`searchField` が null の NPE はその結果）。元の書き方に戻した。
+- 確認方法:
+  - 開発環境と本番 jar の両方で、`ItemRepoMixin`・`GuiFluidTerminalMixin`・`AEItemStackClientMixin`・`InternalSlotMEMixin`・`Size1SlotMixin`（`getStack`・`ItemStack.copy` は MCP 名と SRG 名の両方を書いた方式）・`ItemRepoPatternMixin` の適用エラーが出ないこと。AE2Enhanced ありのときは `mixins.ae2opti.terminal.json` が読み込まれず、起動ログに出ること。CrazyAE・ae2wut（ワイヤレス）と一緒に動くこと。`// 要ローカル検証`: CrazyAE が ItemRepo・InternalSlotME を触っていないか。
+  - クラフト中にターミナルを開き、FPS（F3）が上がること、一覧の数が遅れても 250ms 程度で追いつくこと。検索・正規表現として正しくない検索文字（`[` など）・`@mod` 検索・ツールチップ検索・JEI 連動モード・「クラフト可能だけ表示」・並べ替えの切り替え・言語の切り替えがすべて今までどおり動くこと。
+  - 液体ターミナルでも同じ。
+  - spark（クライアントの Render thread）で `ItemRepo.updateView`・`Pattern.compile`・`ItemStack.copy`（`InternalSlotME`・`Size1Slot` から）が減ること。
 
 ## 優先度5（保留）：Lazy AE2 の不具合
 

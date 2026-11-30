@@ -3,25 +3,34 @@ package ae2opti.mixin;
 import ae2opti.AE2Opti;
 import ae2opti.AE2OptiConfig;
 import ae2opti.CraftingBudgetHolder;
+import ae2opti.CraftingInventoryVersion;
+import ae2opti.MediumQueueMap;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.ICraftingMedium;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.networking.energy.IEnergyGrid;
 import appeng.api.storage.data.IAEItemStack;
+import appeng.api.util.WorldCoord;
+import appeng.crafting.MECraftingInventory;
 import appeng.me.cache.CraftingGridCache;
 import appeng.me.cluster.implementations.CraftingCPUCluster;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.objectweb.asm.Opcodes;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Queue;
 
 /**
  * ACO (AE2 Crafting Optimizer) の「CPU実行の時間予算」の考え方を 1.12.2 向けに書き直したもの。
@@ -40,6 +49,9 @@ import java.util.List;
  *       ただし前のtickに止められたCPUは止めない（同じCPUばかり後回しにならないように）。</li>
  *   <li>送り先のキャッシュ: このtick「埋まっている」と答えた送り先には、同じ網の中で聞き直さない。</li>
  *   <li>材料チェックの省略: パターンの送り先がすべて「埋まっている」と分かっているなら、canCraft を呼ばない。</li>
+ *   <li>材料不足を覚える: canCraft が false だったパターンは、CPUの在庫が増えるまで canCraft を呼ばない。</li>
+ *   <li>送り先の順番待ちの列（visitedMediums）を、パターンのハッシュ計算をしない IdentityHashMap にする。</li>
+ *   <li>送り先の偏りをなくす: 列を網で1つにし、作り直すたびに先頭をずらす（{@link MediumQueueMap}）。</li>
  * </ol>
  *
  * <p>以前は「網の予算を使い切ったら、残りのCPUは最低限」だった。CPUを回す順番は毎tick同じなので、
@@ -57,6 +69,32 @@ public abstract class CraftingCPUClusterMixin {
 
     @Shadow
     private int remainingOperations;
+
+    @Shadow
+    private MECraftingInventory inventory;
+
+    @Shadow
+    private boolean isComplete;
+
+    @Shadow
+    @Final
+    @Mutable
+    private Map<ICraftingPatternDetails, Queue<ICraftingMedium>> visitedMediums;
+
+    /** 終わったジョブのパターンが残り続けないように、これを超えたら一度空にする */
+    @Unique
+    private static final int AE2OPTI$CRAFT_FAIL_LIMIT = 4096;
+
+    /**
+     * canCraft が false だったパターン（同じオブジェクト） → そのときの在庫の番号（{@link CraftingInventoryVersion}）。
+     * long[] にしているのは、番号を書き換えるたびに Long を作らないため。
+     */
+    @Unique
+    private final Map<ICraftingPatternDetails, long[]> ae2opti$craftFail = new IdentityHashMap<>();
+
+    /** ae2opti$craftFail を記録したときの在庫。storeItems で在庫が作り直されたら、記録は捨てる */
+    @Unique
+    private MECraftingInventory ae2opti$craftFailInv;
 
     /** 実効コプロセッサ数の上限。-1 = まだ決まっていない（制限なし） */
     @Unique
@@ -94,6 +132,46 @@ public abstract class CraftingCPUClusterMixin {
         return cc instanceof CraftingBudgetHolder ? (CraftingBudgetHolder) cc : null;
     }
 
+    /**
+     * [D] visitedMediums を IdentityHashMap（crafting.fairMediumOrder なら {@link MediumQueueMap}）に差し替える。
+     *
+     * <p>executeCrafting は送り先を1つ試すたびに visitedMediums.get(details) を呼ぶので、そのたびにパターンの
+     * hashCode / equals が走っていた（PackagedAuto のパターンなどは重い）。鍵は tasks の鍵と同じオブジェクトなので、
+     * 同じオブジェクトかどうかで引いても結果は変わらない。</p>
+     *
+     * <p>CPU（クラスター）が組まれたときの設定で決まる。設定を変えたら、ワールドを入り直すかCPUを組み直すこと。</p>
+     */
+    @Inject(method = "<init>", at = @At("RETURN"))
+    private void ae2opti$identityVisitedMediums(WorldCoord min, WorldCoord max, CallbackInfo ci) {
+        if (AE2OptiConfig.crafting.fairMediumOrder) {
+            this.visitedMediums = new MediumQueueMap();
+        } else if (AE2OptiConfig.crafting.identityMediumQueue) {
+            this.visitedMediums = new IdentityHashMap<>();
+        }
+    }
+
+    /**
+     * ジョブが終わったCPUの、パターンごとの記録を捨てる（AE2UEL の visitedMediums は消されずに残り続けていた）。
+     *
+     * <p>completeJob の中で消すと、送り出しの途中（pushPattern からすぐに加工品が戻ってきたとき）に
+     * executeCrafting の visitedMediums.get(details) が null になって落ちるので、次の tick の頭で消す。</p>
+     */
+    @Inject(method = "updateCraftingLogic", at = @At("HEAD"))
+    private void ae2opti$clearFinishedJob(IGrid grid, IEnergyGrid eg, CraftingGridCache cc, CallbackInfo ci) {
+        if (!this.isComplete) {
+            return;
+        }
+        if (!this.ae2opti$craftFail.isEmpty()) {
+            this.ae2opti$craftFail.clear();
+        }
+        if (this.visitedMediums instanceof MediumQueueMap) {
+            // 網で1つにした列は、ほかのCPUも使っているので消さない
+            ((MediumQueueMap) this.visitedMediums).clearLocal();
+        } else if (AE2OptiConfig.crafting.identityMediumQueue && !this.visitedMediums.isEmpty()) {
+            this.visitedMediums.clear();
+        }
+    }
+
     @Inject(method = "updateCraftingLogic", at = @At("HEAD"))
     private void ae2opti$startTimer(IGrid grid, IEnergyGrid eg, CraftingGridCache cc, CallbackInfo ci) {
         this.ae2opti$startNanos = System.nanoTime();
@@ -120,6 +198,10 @@ public abstract class CraftingCPUClusterMixin {
         this.ae2opti$targetNanos = target;
         this.ae2opti$floor = floor;
         this.ae2opti$emergencyCut = cut;
+
+        if (this.visitedMediums instanceof MediumQueueMap) {
+            ((MediumQueueMap) this.visitedMediums).setHolder(cfg.fairMediumOrder ? holder : null);
+        }
     }
 
     @ModifyExpressionValue(method = "updateCraftingLogic",
@@ -175,45 +257,98 @@ public abstract class CraftingCPUClusterMixin {
     }
 
     /**
-     * [C] パターンの送り先がすべて「埋まっている」と分かっているなら、材料チェック（canCraft のシミュレート取り出し）をしない。
+     * canCraft（材料のシミュレート取り出し）の前に、次の2つを試す。
      *
-     * <p>元の処理でも、canCraft が true になったあと送り先が全部埋まっていれば何も送られないので、結果は同じ。
-     * 違いは、visitedMediums の順番待ちの列が空になるまで回されないことだけ（次に回る送り先が少し変わる）。</p>
+     * <p><b>[C] 送り先が全部埋まっているなら false</b>（crafting.skipCraftCheckWhenAllBusy）:
+     * 元の処理でも、canCraft が true になったあと送り先が全部埋まっていれば何も送られないので、結果は同じ。
+     * 違いは、visitedMediums の順番待ちの列が空になるまで回されないことだけ（次に回る送り先が少し変わる）。
+     * この false は材料不足ではないので、[E] では覚えない。</p>
+     *
+     * <p><b>[E] 材料不足を覚える</b>（crafting.cacheCraftCheckFailures）:
+     * canCraft が false から true に変わるのは、CPUの在庫が増えたときだけ（在庫が減っても true にはならない）。
+     * なので false だったときの在庫の番号を覚えておき、番号が変わっていなければ canCraft を呼ばずに false を返す。
+     * 中間素材待ちで止まっているパターンが多い大きなジョブ（AE2-VM の計算結果など）ほど効く。結果は元と同じ。</p>
      *
      * <p>AE2Enhanced は canCraft の失敗を「CPUの在庫が変わるまで」覚える（CanCraftCacheService）。
-     * こちらが内側で false を返すと材料不足として覚えられ、送り先が空いても止まったままになりうるので、
-     * AE2Enhanced があるときは使わない。</p>
+     * [C] で false を返すと材料不足として覚えられ、送り先が空いても止まったままになりうる。
+     * [E] は同じことの二重がけになる。なので AE2Enhanced があるときは、どちらも使わない。</p>
      */
     @WrapOperation(method = "executeCrafting",
             at = @At(value = "INVOKE",
                     target = "Lappeng/me/cluster/implementations/CraftingCPUCluster;canCraft(Lappeng/api/networking/crafting/ICraftingPatternDetails;[Lappeng/api/storage/data/IAEItemStack;)Z"))
-    private boolean ae2opti$skipCanCraftWhenAllBusy(CraftingCPUCluster self, ICraftingPatternDetails details,
+    private boolean ae2opti$checkCanCraft(CraftingCPUCluster self, ICraftingPatternDetails details,
             IAEItemStack[] condensedInputs, Operation<Boolean> original) {
+        if (AE2Opti.ae2EnhancedLoaded) {
+            return original.call(self, details, condensedInputs);
+        }
         final AE2OptiConfig.Crafting cfg = AE2OptiConfig.crafting;
-        final CraftingBudgetHolder holder = ae2opti$holder(this.ae2opti$grid);
-        if (!cfg.skipCraftCheckWhenAllBusy || !cfg.cacheBusyMediums || AE2Opti.ae2EnhancedLoaded
-                || holder == null || !holder.ae2opti$inUpdateTick()) {
+        if (cfg.skipCraftCheckWhenAllBusy && cfg.cacheBusyMediums && this.ae2opti$allTargetsKnownBusy(details)) {
+            return false;
+        }
+        if (!cfg.cacheCraftCheckFailures) {
             return original.call(self, details, condensedInputs);
         }
 
+        final MECraftingInventory inv = this.inventory;
+        if (!(inv instanceof CraftingInventoryVersion)) {
+            // MECraftingInventoryMixin が当たっていない
+            return original.call(self, details, condensedInputs);
+        }
+        if (inv != this.ae2opti$craftFailInv) {
+            this.ae2opti$craftFail.clear();
+            this.ae2opti$craftFailInv = inv;
+        }
+        final long version = ((CraftingInventoryVersion) inv).ae2opti$getVersion();
+        final long[] failedAt = this.ae2opti$craftFail.get(details);
+        if (failedAt != null && failedAt[0] == version) {
+            // 前に足りなかったときから、在庫は増えていない
+            return false;
+        }
+
+        final boolean result = original.call(self, details, condensedInputs);
+        if (result) {
+            if (failedAt != null) {
+                this.ae2opti$craftFail.remove(details);
+            }
+        } else if (failedAt != null) {
+            failedAt[0] = version;
+        } else {
+            if (this.ae2opti$craftFail.size() >= AE2OPTI$CRAFT_FAIL_LIMIT) {
+                this.ae2opti$craftFail.clear();
+            }
+            this.ae2opti$craftFail.put(details, new long[]{version});
+        }
+        return result;
+    }
+
+    /** このパターンの送り先が、このtick全部「埋まっている」と分かっているなら true */
+    @Unique
+    private boolean ae2opti$allTargetsKnownBusy(ICraftingPatternDetails details) {
+        final CraftingBudgetHolder holder = ae2opti$holder(this.ae2opti$grid);
+        if (holder == null || !holder.ae2opti$inUpdateTick()) {
+            return false;
+        }
         // cc.getMediums はパターンのハッシュ計算が重い（spark で canCraft 本体より重かった）ので、同じオブジェクトで引くキャッシュを使う
         final List<ICraftingMedium> mediums = holder.ae2opti$getMediumsCached(details);
         if (mediums.isEmpty()) {
-            return original.call(self, details, condensedInputs);
+            return false;
         }
         for (ICraftingMedium m : mediums) {
             if (m != null && !holder.ae2opti$isKnownBusy(m)) {
-                return original.call(self, details, condensedInputs);
+                return false;
             }
         }
         // 送り先は全部埋まっている（null は元の処理でも捨てられる）
-        return false;
+        return true;
     }
 
     @Inject(method = "updateCraftingLogic", at = @At("RETURN"))
     private void ae2opti$afterUpdate(IGrid grid, IEnergyGrid eg, CraftingGridCache cc, CallbackInfo ci) {
         final long elapsed = System.nanoTime() - this.ae2opti$startNanos;
         this.ae2opti$grid = null;
+        if (this.visitedMediums instanceof MediumQueueMap) {
+            ((MediumQueueMap) this.visitedMediums).setHolder(null);
+        }
 
         final CraftingBudgetHolder holder = ae2opti$holder(cc);
         if (holder != null) {

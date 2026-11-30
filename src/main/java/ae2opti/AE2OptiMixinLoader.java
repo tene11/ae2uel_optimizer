@@ -17,6 +17,9 @@ import java.util.List;
  *     <li>mixins.ae2opti.draconic.json … Draconic Evolution（draconicevolution）</li>
  *     <li>mixins.ae2opti.packageddraconic.json … PackagedDraconic（packageddraconic）</li>
  * </ul>
+ *
+ * <p>mixins.ae2opti.terminal.json（ItemRepo の Pattern.compile のキャッシュ）は逆に、AE2Enhanced（ae2enhanced）が
+ * <b>無い</b>ときだけ読み込む。AE2Enhanced が同じ呼び出しを @Redirect していて、重ねると起動できないおそれがあるため。</p>
  */
 public class AE2OptiMixinLoader implements ILateMixinLoader {
 
@@ -24,10 +27,11 @@ public class AE2OptiMixinLoader implements ILateMixinLoader {
     private static final String BETTER_P2P_CONFIG = "mixins.ae2opti.betterp2p.json";
     private static final String DRACONIC_CONFIG = "mixins.ae2opti.draconic.json";
     private static final String PACKAGED_DRACONIC_CONFIG = "mixins.ae2opti.packageddraconic.json";
+    private static final String TERMINAL_CONFIG = "mixins.ae2opti.terminal.json";
 
     @Override
     public List<String> getMixinConfigs() {
-        return Arrays.asList(MAIN_CONFIG, BETTER_P2P_CONFIG, DRACONIC_CONFIG, PACKAGED_DRACONIC_CONFIG);
+        return Arrays.asList(MAIN_CONFIG, TERMINAL_CONFIG, BETTER_P2P_CONFIG, DRACONIC_CONFIG, PACKAGED_DRACONIC_CONFIG);
     }
 
     @Override
@@ -39,6 +43,8 @@ public class AE2OptiMixinLoader implements ILateMixinLoader {
                 return context.isModPresent("draconicevolution");
             case PACKAGED_DRACONIC_CONFIG:
                 return context.isModPresent("packageddraconic");
+            case TERMINAL_CONFIG:
+                return !context.isModPresent("ae2enhanced");
             default:
                 return true;
         }

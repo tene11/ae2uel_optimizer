@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 
 /**
@@ -30,7 +31,8 @@ import java.util.Set;
  * <p>CPUを回す順番（HashSet の順）には手を付けない。順番に左右されないように、持ち時間は前のtickの集計から決める。</p>
  *
  * <p>パターン → 送り先の一覧は、同じオブジェクトかどうかで引けるようにキャッシュする（{@link #ae2opti$getMediumsCached}）。
- * 元の一覧（craftingMethods）は recalculateCraftingPatterns でしか作り直されないので、その頭と終わりで空にする。</p>
+ * 元の一覧（craftingMethods）は recalculateCraftingPatterns でしか作り直されないので、その頭と終わりで空にする。
+ * 網で1つにした送り先の順番待ちの列（crafting.fairMediumOrder）も、古い送り先を持ち続けないように一緒に空にする。</p>
  */
 @Mixin(value = CraftingGridCache.class, remap = false)
 public abstract class CraftingGridCacheMixin implements CraftingBudgetHolder {
@@ -69,6 +71,14 @@ public abstract class CraftingGridCacheMixin implements CraftingBudgetHolder {
     @Unique
     private static final int AE2OPTI$MEDIUM_CACHE_LIMIT = 4096;
 
+    /** 網で1つにした、送り先の順番待ちの列（ae2opti.MediumQueueMap が使う） */
+    @Unique
+    private final Map<ICraftingPatternDetails, Queue<ICraftingMedium>> ae2opti$mediumQueues = new IdentityHashMap<>();
+
+    /** 次に列を作るとき先頭にする位置（ae2opti.MediumQueueMap が使う） */
+    @Unique
+    private final Map<ICraftingPatternDetails, int[]> ae2opti$mediumCursors = new IdentityHashMap<>();
+
     @Shadow
     public abstract List<ICraftingMedium> getMediums(ICraftingPatternDetails key);
 
@@ -97,11 +107,15 @@ public abstract class CraftingGridCacheMixin implements CraftingBudgetHolder {
     @Inject(method = "recalculateCraftingPatterns", at = @At("HEAD"))
     private void ae2opti$clearMediumsBefore(CallbackInfo ci) {
         this.ae2opti$mediumsByIdentity.clear();
+        this.ae2opti$mediumQueues.clear();
+        this.ae2opti$mediumCursors.clear();
     }
 
     @Inject(method = "recalculateCraftingPatterns", at = @At("RETURN"))
     private void ae2opti$clearMediumsAfter(CallbackInfo ci) {
         this.ae2opti$mediumsByIdentity.clear();
+        this.ae2opti$mediumQueues.clear();
+        this.ae2opti$mediumCursors.clear();
     }
 
     @Override
@@ -115,6 +129,16 @@ public abstract class CraftingGridCacheMixin implements CraftingBudgetHolder {
             this.ae2opti$mediumsByIdentity.put(details, mediums);
         }
         return mediums;
+    }
+
+    @Override
+    public Map<ICraftingPatternDetails, Queue<ICraftingMedium>> ae2opti$getMediumQueues() {
+        return this.ae2opti$mediumQueues;
+    }
+
+    @Override
+    public Map<ICraftingPatternDetails, int[]> ae2opti$getMediumCursors() {
+        return this.ae2opti$mediumCursors;
     }
 
     @Override
