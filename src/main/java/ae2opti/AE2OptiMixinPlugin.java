@@ -56,6 +56,8 @@ public class AE2OptiMixinPlugin implements IMixinConfigPlugin {
         KEYS.put("CraftingGridCacheMixin", "craftingGridCache");
         KEYS.put("ContainerCraftingCPUMixin", "craftingCpuGui");
         KEYS.put("DualityInterfaceMixin", "dualityInterface");
+        KEYS.put("PlatformMixin", "platform");
+        KEYS.put("ItemRepositoryAdapterMixin", "storageBus");
         KEYS.put("GridConnectionMixin", "gridConnection");
         KEYS.put("TickHandlerMixin", "tickHandler");
         // ME ターミナル（クライアントだけ）

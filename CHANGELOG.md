@@ -7,6 +7,9 @@
 - Crafting CPUs: spread patterns evenly over their targets (`crafting.fairMediumOrder`). All CPUs on a network share one target queue per pattern, and each refill starts one target later.
 - Crafting status screen: count the scheduled amounts once per update instead of scanning every task for each item (`crafting.cpuGuiFastPending`).
 - ME interfaces: before pushing a pattern, look for the very same pattern object first instead of comparing the pattern NBT with every pattern in the interface (`crafting.fastPatternLookup`).
+- Item/fluid transfers with power (interfaces stocking up, buses, terminals): move once and pay for what actually moved, instead of simulating first and then doing the same move again (`storage.directPoweredTransfer`).
+- Storage buses on Storage Drawers: reuse the AE item for each drawer's item instead of building it again on every update (`storage.cacheDrawerStacks`).
+- P2P FE tunnels: keep each input's list of outputs across ticks and rebuild it only when tunnels are re-linked or the network state changes (`p2p.keepOutputsTicks`, default 20).
 - ME terminals (client, for FPS): re-sort at most every 250 ms while only the contents change (`terminal.resortIntervalMillis`, also the fluid terminal), build the search text/pattern/settings once per re-sort (`terminal.fastSearch`), stop re-sending the same search text to JEI (`terminal.skipSameJeiText`), share each item type's display name between screens (`terminal.shareItemNames`), and stop copying the drawn ItemStack of every slot on every frame (`terminal.cacheSlotStacks`).
 - ME terminals (client, for FPS): do not re-sort at all when only the amounts of items already shown changed (`terminal.skipCountOnlyResort`). Sorting by amount/InvTweaks and the craftable-only view still re-sort as before.
 
@@ -19,6 +22,9 @@
 - クラフト CPU：パターンを送り先に均等に配る（`crafting.fairMediumOrder`）。網の CPU で送り先の列を1つにし、列を作り直すたびに先頭をずらします。
 - クラフト状況の画面：「予定」の数を、アイテムごとに全タスクを調べ直さず、送るたびに1回だけ数える（`crafting.cpuGuiFastPending`）。
 - ME インターフェイス：パターンを送る前の確認で、中のパターンと NBT を1つずつ比べる代わりに、まず同じオブジェクトを探す（`crafting.fastPatternLookup`）。
+- 電力を使うアイテム・液体の出し入れ（インターフェイスの在庫補充・バス・ターミナル）：先にお試ししてから同じ出し入れをもう一度やるのをやめ、1回で動かして動いた分だけ電力を払う（`storage.directPoweredTransfer`）。
+- Storage Drawers に付けたストレージバス：ドロワーのアイテムごとに作った AE のアイテムを使い回し、更新のたびに作り直さない（`storage.cacheDrawerStacks`）。
+- P2P FE トンネル：入口の出口一覧を tick をまたいで使い回し、トンネルのつなぎ替えや網の状態が変わったときだけ作り直す（`p2p.keepOutputsTicks`、既定 20）。
 - ME ターミナル（クライアント、FPS 向け）：中身が変わっただけのときの並べ直しを 250ms に1回までにする（`terminal.resortIntervalMillis`、液体ターミナルも）、検索文字・正規表現・設定値を並べ直し1回につき1回だけ作る（`terminal.fastSearch`）、同じ検索文字を JEI に送り直さない（`terminal.skipSameJeiText`）、アイテムの表示名を画面どうしで共有する（`terminal.shareItemNames`）、スロットの描画で毎フレーム ItemStack をコピーしない（`terminal.cacheSlotStacks`）。
 - ME ターミナル（クライアント、FPS 向け）：表示中のアイテムの数だけが変わったときは並べ直さない（`terminal.skipCountOnlyResort`）。数の順・InvTweaks 順と「クラフト可能だけ表示」は今までどおり並べ直します。
 

@@ -9,7 +9,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 /**
  * config/ae2uel_optimizer.cfg の中身（ファイル名は {@link AE2OptiMixinPlugin#CONFIG_NAME}）。
  *
- * category = "" にしているので、下の static フィールド（energy / crafting / p2p / grid / debug / mixins）が
+ * category = "" にしているので、下の static フィールド（energy / crafting / p2p / grid / terminal / storage / debug / mixins）が
  * そのまま cfg の一番上のカテゴリになる（Forge がフィールド名を小文字にして使う）。
  * カテゴリの中の項目は、各クラスの public な「static でない」フィールド。
  *
@@ -36,6 +36,9 @@ public class AE2OptiConfig {
 
     @Config.Comment("ME terminal screen (client side) optimizations, for FPS.")
     public static final Terminal terminal = new Terminal();
+
+    @Config.Comment("Item/fluid transfer and storage bus optimizations.")
+    public static final Storage storage = new Storage();
 
     @Config.Comment("Debug tools. Leave these off for normal play.")
     public static final Debug debug = new Debug();
@@ -263,6 +266,15 @@ public class AE2OptiConfig {
         public boolean cacheOutputs = true;
 
         @Config.Comment({
+                "[P-9] Also keep each input's list of outputs across ticks, for up to this many ticks.",
+                "The list is rebuilt right away when tunnels on the frequency are added, removed or re-linked,",
+                "or when the network's channels, power or boot state change. 0 = rebuild every tick (only p2p.cacheOutputs).",
+                "Needs p2p.cacheOutputs."
+        })
+        @Config.RangeInt(min = 0, max = 1200)
+        public int keepOutputsTicks = 20;
+
+        @Config.Comment({
                 "[P-3] Remember how much each output refused (accepted nothing of) in this tick, and skip it for",
                 "the rest of the tick when offered the same or a smaller amount. Larger amounts are still offered.",
                 "Fewer calls when outputs are full, but an output that empties later in the tick waits until the next tick.",
@@ -419,6 +431,25 @@ public class AE2OptiConfig {
         public boolean cacheSlotStacks = true;
     }
 
+    public static class Storage {
+        @Config.Comment({
+                "[S-1] When AE2 really moves items or fluids with power (interfaces stocking up, import/export buses, terminals, ...),",
+                "move them once and then pay power for what was actually moved.",
+                "Vanilla AE2UEL first tries the move as a simulation, pays for that amount, and then does the same move again,",
+                "so the ME network (or the other inventory) is walked twice. Same items moved and same results as vanilla;",
+                "the only difference is that power is no longer paid for items that did not move. Simulations are unchanged.",
+                "Needs mixins.platform."
+        })
+        public boolean directPoweredTransfer = true;
+
+        @Config.Comment({
+                "[S-2] Storage buses on Storage Drawers (and other IItemRepository blocks): reuse the AE item made for each drawer's",
+                "item instead of building it again (registry and ore dictionary lookups) on every storage bus update.",
+                "Rebuilt when the drawer's item changes. Same results as vanilla AE2UEL. Needs mixins.storageBus."
+        })
+        public boolean cacheDrawerStacks = true;
+    }
+
     public static class Debug {
         @Config.Comment({
                 "[1-E] Detect quartz fiber crosstalk: log when a grid merge puts both the inner and the outer node",
@@ -475,6 +506,14 @@ public class AE2OptiConfig {
         @Config.Comment("DualityInterface (ME interfaces): crafting.fastPatternLookup.")
         @Config.RequiresMcRestart
         public boolean dualityInterface = true;
+
+        @Config.Comment("Platform.poweredExtraction / poweredInsert: storage.directPoweredTransfer.")
+        @Config.RequiresMcRestart
+        public boolean platform = true;
+
+        @Config.Comment("Storage bus on Storage Drawers (ItemRepositoryAdapter): storage.cacheDrawerStacks.")
+        @Config.RequiresMcRestart
+        public boolean storageBus = true;
 
         @Config.Comment({
                 "GridConnection: merge detection for debug.fiberCrosstalk.",

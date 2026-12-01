@@ -35,6 +35,17 @@ public interface FEP2PState {
 
     void ae2opti$setCachedOutputs(List<PartP2PFEPower> outputs, long tick);
 
+    // ---- P-9：入口の出口一覧を tick をまたいで使い回す ----
+
+    /** 一覧を作った tick（作っていない・捨てたなら Long.MIN_VALUE） */
+    long ae2opti$getCachedOutputsTick();
+
+    /** 一覧そのもの（tick を問わない）。無ければ null */
+    List<PartP2PFEPower> ae2opti$getCachedOutputsAnyTick();
+
+    /** 一覧を捨てる（トンネルのつなぎ替え・網の状態の変化のとき） */
+    void ae2opti$invalidateOutputs();
+
     // ---- P-7：配っている最中か（入れ子で呼ばれたら断る） ----
 
     boolean ae2opti$isDistributing();

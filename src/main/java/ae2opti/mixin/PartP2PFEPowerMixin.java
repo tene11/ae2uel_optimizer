@@ -15,6 +15,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
 
@@ -216,6 +218,31 @@ public abstract class PartP2PFEPowerMixin implements FEP2PState {
     public void ae2opti$setCachedOutputs(List<PartP2PFEPower> outputs, long tick) {
         this.ae2opti$outputs = outputs;
         this.ae2opti$outputsTick = tick;
+    }
+
+    @Override
+    public long ae2opti$getCachedOutputsTick() {
+        return this.ae2opti$outputsTick;
+    }
+
+    @Override
+    public List<PartP2PFEPower> ae2opti$getCachedOutputsAnyTick() {
+        return this.ae2opti$outputs;
+    }
+
+    @Override
+    public void ae2opti$invalidateOutputs() {
+        this.ae2opti$outputs = null;
+        this.ae2opti$outputsTick = Long.MIN_VALUE;
+    }
+
+    /**
+     * [P-9] トンネルのつなぎ替え（同じ周波数のトンネルの追加・削除・周波数の変更）と、
+     * 網のチャンネル・電力・起動の状態が変わったときに呼ばれる。覚えている出口一覧を捨てる。
+     */
+    @Inject(method = "onTunnelNetworkChange", at = @At("HEAD"))
+    private void ae2opti$dropOutputs(CallbackInfo ci) {
+        this.ae2opti$invalidateOutputs();
     }
 
     @Override

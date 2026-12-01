@@ -13,6 +13,7 @@ import net.minecraft.util.EnumFacing;
 import net.minecraftforge.energy.IEnergyStorage;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -32,6 +33,7 @@ import java.util.List;
  *     {@code int} を超える量が入ってくる（{@code int} の FE の口からはこれまでどおり {@code int} まで）。
  *     渡し方は {@link #offer} を参照。</li>
  *     <li>[P-5] 出口一覧を tick 内で使い回す（{@code p2p.cacheOutputs}）。</li>
+ *     <li>[P-9] さらに tick をまたいで使い回す（{@code p2p.keepOutputsTicks}）。{@link #outputsOf} を参照。</li>
  *     <li>[P-7] 出口を回すキューを呼び出しごとのローカルにし、同じ入口が配っている最中に入れ子で呼ばれたら 0 を返す。
  *     元は1つのキューを共有していたので、出口から同じ入口に電力が戻るループ配線だと中身が混ざっていた。</li>
  *     <li>[不具合修正] 2周目に渡す量を「量 − 1周目の合計」で止める。元は出口数より少ない量のときに、
@@ -243,6 +245,23 @@ public final class FEP2PDistributor {
         return received;
     }
 
+    /**
+     * 入口の出口一覧。
+     *
+     * <p>[P-5] 同じ tick の中では使い回す。</p>
+     *
+     * <p>[P-9] {@code p2p.keepOutputsTicks} が 1 以上なら、tick をまたいでも使い回す（spark で、入口ごと・tick ごとに
+     * 作り直す {@code TunnelIterator} が 0.59%）。次のときは作り直す。</p>
+     * <ul>
+     *   <li>入口の {@code onTunnelNetworkChange} が呼ばれた（同じ周波数のトンネルの追加・削除、周波数の変更、
+     *       網のチャンネル・電力・起動の状態の変化。{@code PartP2PFEPowerMixin} が一覧を捨てる）。</li>
+     *   <li>一覧の出口のどれかが、出口でなくなったか、入口と違う周波数になった（AE2UEL の {@code P2PCache.updateFreq} は、
+     *       抜けた側の周波数の入口には知らせないため、使うたびに確かめる。フィールドを読むだけなので軽い）。</li>
+     *   <li>作ってから {@code p2p.keepOutputsTicks} tick たった（念のための上限）。</li>
+     * </ul>
+     * <p>元の {@code getOutputs()} と同じく、入口が網で動いていない（{@code isActive} でない）ときは空を返す。
+     * 壊された出口が一覧に残っていても、出口の先を取り出すところで {@code isActive} を見ているので、何も渡らない。</p>
+     */
     private static List<PartP2PFEPower> outputsOf(PartP2PFEPower input, FEP2PState in, long now)
             throws GridAccessException {
         final boolean useCache = AE2OptiConfig.p2p.cacheOutputs && now >= 0;
@@ -250,6 +269,18 @@ public final class FEP2PDistributor {
             final List<PartP2PFEPower> cached = in.ae2opti$getCachedOutputs(now);
             if (cached != null) {
                 return cached;
+            }
+            final int keep = AE2OptiConfig.p2p.keepOutputsTicks;
+            if (keep > 0) {
+                if (!input.getProxy().isActive()) {
+                    return Collections.emptyList();
+                }
+                final List<PartP2PFEPower> kept = in.ae2opti$getCachedOutputsAnyTick();
+                final long age = now - in.ae2opti$getCachedOutputsTick();
+                if (kept != null && age > 0 && age < keep && stillLinked(input, kept)) {
+                    // 作った tick は書き換えない（上限の数え方を変えない）
+                    return kept;
+                }
             }
         }
         final List<PartP2PFEPower> list = new ArrayList<>();
@@ -260,6 +291,21 @@ public final class FEP2PDistributor {
             in.ae2opti$setCachedOutputs(list, now);
         }
         return list;
+    }
+
+    /** [P-9] 覚えている一覧の出口が、まだこの入口の周波数の出口か */
+    private static boolean stillLinked(PartP2PFEPower input, List<PartP2PFEPower> outputs) {
+        final short freq = input.getFrequency();
+        if (input.isOutput()) {
+            return false;
+        }
+        for (int i = 0, n = outputs.size(); i < n; i++) {
+            final PartP2PFEPower out = outputs.get(i);
+            if (!out.isOutput() || out.getFrequency() != freq) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 出口の先のタイルから見た面（元の getAttachedEnergyStorage と同じ向き） */

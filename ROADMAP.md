@@ -79,6 +79,7 @@
 | `CraftingCPUCluster.addTile` | CrazyAE | `@Overwrite` | 優先度2 |
 | `DualityInterface.pushPattern` | NAE2 | `getTileEntity`・`pushItemsOut` を包んでいる（`wrapPushGetTE`・`wrapPushOut`）。opti が包む `contains` とは別の場所 | 優先度2 |
 | `DualityInterface.pushPattern` | AE2Enhanced | 触っている（複数）。`contains` を触っているかは未確認 | 優先度2 |
+| `Platform.poweredExtraction` / `poweredInsert` | opti が HEAD で止める（S-1） | ほかの Mod がこの中を触っていると、MODULATE のときは動かなくなる。触っている Mod は未確認 | 優先度2.5 |
 | `CraftingCPUCluster.accelerator` | CrazyAE | 最大 `Integer.MAX_VALUE` まで増やす（65536X アクセラレータ） | 既存の間引き処理 |
 | `GridConnection.canSupportMoreChannels` | CrazyAE | `@Inject` | 1-E（触るのは `create` なので別の場所） |
 | `GridServerCache`（Better P2P） | これから opti が触る | — | 優先度4 |
@@ -340,6 +341,17 @@
 - [x] P-6（軽量化）※実装済み・確認待ち、`p2p.batchTunnelTax`（オン）：通行料（`queueTunnelDrain` → `extractAEPower`）を本番の受け渡しごとではなく tick ごとにまとめて取る。
 - [x] P-7（不具合）※実装済み・確認待ち（呼び出しごとのローカルな一覧＋配っている最中の入れ子は 0 を返す）：入れ子で呼ばれると壊れる。出口を回すキュー `outputs` が呼び出し同士で共有されていて、出口から同じ入口に電力が戻るループ配線だと配る途中で中身が混ざる（未使用の `iteratingOutputs` はこれを防ぐつもりだったと思われる）。
 - [x] P-8（不具合）※実装済み・確認待ち：`getEnergyStored` / `getMaxEnergyStored` が全出口の値を `int` で足していて、大容量の先（DE など）だとあふれてマイナスになる。`long` で足して `int` の上限で止める（優先度4と一緒に直す）。
+- [x] P-9（軽量化）※実装済み・確認待ち（2026-12-01）、`p2p.keepOutputsTicks`（20）：出口一覧を tick をまたいで使い回す。
+  - その7 の spark: `FEP2PDistributor.distribute` 1.30% のうち `outputsOf` 0.59%（`TunnelIterator.findNext` 0.41%・`P2PCache.getOutputs` 0.11%）。P-5 は tick 内だけなので、入口ごと・tick ごとに作り直していた。
+  - 入口の `onTunnelNetworkChange`（同じ周波数のトンネルの追加・削除・周波数変更、網のチャンネル・電力・起動の変化で呼ばれる）の HEAD で一覧を捨てる。
+  - AE2UEL の `P2PCache.updateFreq` は抜けた側の周波数の入口に知らせないので、使うたびに「一覧の出口がまだ出口で、入口と同じ周波数か」を確かめる（フィールドを読むだけ）。念のため 20 tick で作り直す。入口が `isActive` でなければ元どおり空。
+  - 壊された出口が一覧に残っても、出口の先を取り出すところで `isActive` を見ているので何も渡らない。新しく足した出口は、通知で即時（漏れても最大 20 tick）。
+  - 確認済み: スタブでのコンパイルと、同じ tick・次の tick は作り直さない／20 tick で作り直す／`onTunnelNetworkChange` で作り直す／出口が別の周波数に移ったら作り直してその出口には渡さない／入口が動いていなければ 0／`keepOutputsTicks=0` で毎 tick（元の P-5）、の単体テスト（Gradle ビルドと実機は未確認）。
+  - `// 要ローカル検証`: 出口の追加・撤去、メモリーカードでのつなぎ替え（出口→別の周波数、出口→入口）、コントローラーの電源を切る・入れる、チャンネル不足、で配る先がすぐ正しく変わること。spark で `outputsOf` の下の `TunnelIterator` がほぼ消えること。
+- 計測 その8（2026-12-01 夜、P-9 入り、Nomi-CEu、約68秒）: `FEP2PDistributor.distribute` 1.30% → 1.08%。`outputsOf` 0.59% → 0.18%（`TunnelIterator` 0.41% → 0.05%）。P-9 は効いている。
+  - P2P はここでいったん区切り（2026-12-01）。
+  - [ ] （保留）残り: `stillLinked`（毎回の周波数の確認）0.15%。入口ごとに 1 tick に1回だけ確かめるようにすれば、ほぼ消せる。
+  - [ ] （保留）残り: 出口の先の取り出し `getAttachedEnergyStorage` 0.36%（`World.getTileEntity` 0.22%・`hasCapability` 0.10%）。P-1 は同じ tick の中だけなので、出口ごとに毎 tick 1回は探している。tick をまたいで覚えると、隣のチャンクが読み込み直されたときや、GT のカバーのように TileEntity を置き換えずに capability が変わるときに古いものを使う恐れがある（要検討）。
 - Better P2P は最新版（v1.3.3）前提。v1.3.2 の CME（別スレッドでのリンク処理）は対応しない。
 
 ## 優先度2：クラフト CPU（10.5%）
@@ -471,6 +483,40 @@
 - [ ] **ついでに見つけたもの**: `pushPattern` の下で `Platform.isModLoaded` が 0.08%（NAE2 の `wrapPushGetTE` と、ブロッキングの Actually Additions 判定から）。v0.56.5 は毎回 `Loader.isModLoaded` を呼ぶ（v0.56.6 からは本家がキャッシュしている）。小さいので後回し。
 - [ ] Lazy AE2 の Level Maintainer がジョブを作る分（`submitJob`・`CraftingJob` の `MECraftingInventory`）が 0.37%。優先度3 と同じ種類。
 - ターミナル画面（FPS）の効果は、クライアント（Render thread）の spark で測る。
+
+## 優先度2.5：アイテムの出し入れ・ストレージバス（GTNH フォークからの移植）
+
+計測（その5 と同じ spark、Nomi-CEu、サーバー）: AE2 全体 5.68%。そのうち、インターフェイスの在庫補充の `Platform.poweredExtraction` 0.46%（ほとんど液体インターフェイス）、ストレージバスの `ItemRepositoryAdapter$InventoryCache.update` 0.41%（Storage Drawers）。どちらも AE2UEL v0.56.5 と最新版で同じコード。
+
+- [x] **[S-1] 電力を使う出し入れの二度手間をなくす**（`storage.directPoweredTransfer`、既定オン）※実装済み・実機での確認待ち（2026-12-01）
+  - `Platform.poweredExtraction` / `poweredInsert` は、本番（MODULATE）でもまず SIMULATE で試して数を知り、その数ぶんの電力を払ってから MODULATE でやり直す（ネットワークを2回たどる）。GTNH フォーク #1391（Optimize powered insert/extract）と同じく、電力が足りるかだけ確かめ、1回だけ MODULATE で動かし、動いた分だけ電力を払う。
+  - 実装: `PlatformMixin`（5引数の両メソッドの HEAD を `@Inject(cancellable = true)`）。SIMULATE と null 引数は元の処理のまま。
+  - 元との違い: SIMULATE と MODULATE の結果が食い違う相手（まれ）で、動かなかった分の電力を払わなくなる。動く数・戻り値は同じ。
+  - 確認済み: スタブでのコンパイルと、元の処理を写した版との比べ合わせ 512 通り（在庫・要求数・電力・転送の倍率・空き容量の組み合わせ）で、戻り値の数と相手の在庫が同じ、出し入れの呼び出しが1回、払う電力が元以下（Gradle ビルドと実機は未確認）。
+  - `// 要ローカル検証`: インターフェイスの在庫補充（アイテム・液体）、インポート/エクスポートバス、ターミナルでの出し入れ、電力が足りないとき（途中までしか動かない）が今までどおり動くこと。spark で `poweredExtraction` の下の SIMULATE の `extractItems` が消えること。
+- [x] **[S-2] Storage Drawers を読むストレージバスで、AE のアイテムを作り直さない**（`storage.cacheDrawerStacks`、既定オン）※実装済み・実機での確認待ち（2026-12-01）
+  - `update` は毎回、ドロワーの中身を全部 `AEItemStack.fromItemStack(見本)` で作り直していた（登録表の NBT 比較と鉱石辞書）。0.41% のうち 0.23% がこれ。
+  - Storage Drawers の見本（`itemPrototype`）はドロワーが持っている ItemStack そのもの。「見本のオブジェクト → 作った AE のアイテム」を弱参照の表（Guava `MapMaker().weakKeys()`、同じオブジェクトかどうかで引く）で覚え、次からはコピーを返す。見本のアイテム・メタデータ・NBT のオブジェクトが変わっていたら作り直す。
+  - 実装: `ItemRepositoryAdapterMixin`（`ItemRepositoryAdapter$InventoryCache` の `lambda$update$0` の中の `fromItemStack` を `@WrapOperation`）。Storage Drawers の型を書かずに済むように、ラムダの中の呼び出しだけを包んだ（AE2UEL の jar には Storage Drawers の API が入っていないため）。ラムダの名前はコンパイラ次第なので `require = 0`。
+  - 残り（一覧の差分を取る `ItemList.add` など 0.12%）は今回は触らない。普通のインベントリ用の `ItemHandlerAdapter`（0.10%）も小さいので後回し。
+  - 確認済み: スタブでのコンパイルと、同じ見本なら1回しか作らない・返すのは毎回別のコピー（見本の数は書き換わらない）・メタデータや NBT が変わったら作り直す・設定オフで元どおり、の単体テスト。
+  - `// 要ローカル検証`: ドロワーにストレージバスを付け、出し入れ・中身の入れ替え（別のアイテムにする）・ロック付きの空ドロワーがターミナルに正しく出ること。spark で `lambda$update$0` の下の `AEItemStackRegistry.getRegisteredStack` が消えること。
+
+### 計測 その6（2026-12-01 夜、Nomi-CEu、Server thread、約81秒）
+
+- 使った jar は opti 1.0.2 の、S-1・S-2 を書く前のビルド（`DualityInterfaceMixin`・T-4 は入っている。S-1・S-2 の handler は spark に出ていない）。
+- **`craftingList.contains` 0.36% → 0.03%**（`ae2opti$containsList`）。残りの `ArrayList.contains` は GregTech の機械。
+- AE2 全体（`TickHandler.onTick`）5.88% ≒ **2.9ms/t**（1tick = 50ms で換算）。前回 5.68%（約2.8ms/t）より多いが、クラフトの量が多かった（NAE2 の `wrapPushGetTE` 0.20% → 0.38%、`executeCrafting` から `pushPattern` を引いた分 1.50% → 1.87%）。同じ量で比べられていない。
+- `poweredExtraction` 0.45%（SIMULATE と MODULATE の両方）、`ItemRepositoryAdapter` 0.40%（`getRegisteredStack` も残っている）。S-1・S-2 を入れて計り直す。
+- [x] S-1・S-2 を入れたビルドで計り直す → 下の「その7」。
+
+### 計測 その7（2026-12-01 夜、S-1・S-2 入り、Nomi-CEu、Server thread、約60秒）
+
+- S-1（`ae2opti$directExtraction` / `directInsert`）・S-2（`ae2opti$cachedFromItemStack`）とも適用されている。`poweredExtraction` の下は MODULATE の `extractItems` 1回だけになった。`ItemRepositoryAdapter` の読み直し 0.40% → 0.29%。
+- AE2 全体 6.67% ≒ 3.3ms/t。ただしクラフトの量がさらに多い（`executeCrafting` その5 2.90% → その6 3.15% → その7 4.03%）。
+- クラフト以外の AE2（`TickHandler.onTick` − `CraftingGridCache.onUpdateTick`）で比べると 2.60% → 2.51% → 2.46%（約1.3ms/t → 1.23ms/t）。クラフトの分は量に比例して増えるので、合計の ms/t は流すジョブ次第。
+- [ ] 次の候補: `executeCrafting` の中の `CraftingGridCache.getMediums` 0.21%（送り先の列を作り直すときに、パターンを鍵にしたハッシュ表を引く → パターンの `hashCode` / `equals`）。`allTargetsKnownBusy` で使っている同じオブジェクトで引くキャッシュ（`ae2opti$getMediumsCached`）をこちらにも使う。
+- [ ] 次の候補: `executeCrafting` の中の `AEItemStack.fromItemStack` 0.26%（`getRegisteredStack` と鉱石辞書）。どこから呼ばれているか要確認。
 
 ## 優先度3：AE2 Fluid Crafting の Fluid Level Maintainer（4.1%）
 
