@@ -114,11 +114,14 @@ public class AE2OptiConfig {
 
         @Config.Comment("Target time (ms) one crafting CPU may spend in a single tick.")
         @Config.RangeInt(min = 1, max = 50)
-        public int targetMillisPerCpu = 5;
+        public int targetMillisPerCpu = 10;
 
-        @Config.Comment("The throttle never goes below this many effective co-processors (or the CPU's real count, if smaller).")
+        @Config.Comment({
+                "The throttle never goes below this many effective co-processors (or the CPU's real count, if smaller).",
+                "CPUs with this many co-processors or fewer always craft as fast as vanilla AE2UEL."
+        })
         @Config.RangeInt(min = 0)
-        public int minCoProcessors = 8;
+        public int minCoProcessors = 64;
 
         @Config.Comment({
                 "Share a time budget between all crafting CPUs on the same ME network.",
@@ -134,15 +137,16 @@ public class AE2OptiConfig {
 
         @Config.Comment("Total time (ms) all crafting CPUs of one ME network may spend in a single tick.")
         @Config.RangeInt(min = 1, max = 50)
-        public int sharedMillisPerGrid = 10;
+        public int sharedMillisPerGrid = 20;
 
         @Config.Comment({
                 "Lowest effective co-processors for a CPU whose speed is limited by its share of the network budget",
                 "(used instead of minCoProcessors), and the limit for the over-budget emergency stop.",
-                "0 = AE2's minimum (1 pattern)."
+                "CPUs with this many co-processors or fewer are never slower than vanilla AE2UEL, even on a busy network.",
+                "0 = AE2's minimum (1 pattern), the strongest limit."
         })
         @Config.RangeInt(min = 0)
-        public int minCoProcessorsWhenGridBusy = 0;
+        public int minCoProcessorsWhenGridBusy = 64;
 
         @Config.Comment({
                 "Remember crafting targets (interfaces, PackagedAuto machines, ...) that answered 'busy' for the rest of the tick,",

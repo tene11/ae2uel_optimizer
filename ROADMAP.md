@@ -484,6 +484,16 @@
 - [ ] Lazy AE2 の Level Maintainer がジョブを作る分（`submitJob`・`CraftingJob` の `MECraftingInventory`）が 0.37%。優先度3 と同じ種類。
 - ターミナル画面（FPS）の効果は、クライアント（Render thread）の spark で測る。
 
+### 間引きの既定値を緩めた（2026-12-01）
+
+- その5〜その8 の計測で、クラフト処理は平均 約2ms/t（網の予算 10ms よりかなり下）、サーバーも1tickの約25%は待ち時間で余裕があった。一方で `minCoProcessorsWhenGridBusy=0` だと、網の持ち分で絞られた CPU は1tickに1パターン（直近3tickを引くので3〜4tickに1パターン）まで落ち、遅く感じた。
+- 方針: コプロセッサーが一定数以下の CPU は、元の AE2UEL と同じ速さ（絞らない）。それより多い CPU（CrazyAE の巨大なものなど）だけを、混んでいるときに抑える。
+- 既定値: `minCoProcessors` 8 → 64、`minCoProcessorsWhenGridBusy` 0 → 64、`targetMillisPerCpu` 5 → 10、`sharedMillisPerGrid` 10 → 20（緊急停止は予算の2倍＝40ms から）。
+- 注意: Forge の `@Config` は既存の cfg の値を残すので、手元の cfg は書き換えるか該当の行を消す。
+- 計測 その9（2026-12-01 夜、新しい既定値、Nomi-CEu、約149秒）: クラフト処理 約2ms/t → 約4.0ms/t、`pushPattern` 1.3〜1.5% → 2.57%（送ったパターンが約1.8倍＝速くなった）。クラフト以外の AE2 は 1.22ms/t で変わらず。最初の約40秒を除けば TPS 20.0、MSPT 中央値 24〜27ms、待ち時間（Thread.sleep）30% で余裕あり。
+  - 最初に 7秒の止まり（MSPT 最大 7086ms、その間 tick 0回）と、あとで 360〜680ms の止まりがある。その区間もサンプルの中身は普段と同じ（GT の機械・ワールド）で、止まっていた時間はサンプルに出ていない → GC や読み込みの可能性。AE2 の間引きとの関係は不明。`/spark tickmonitor` や `/spark profiler --only-ticks-over 100`、`/spark gc` で原因を確かめる。
+- [ ] `// 要ローカル検証`: 新しい既定値で、同じジョブのクラフトの速さが元の AE2UEL とほぼ同じになること、大量クラフト中の MSPT が許容範囲（TPS 20 を保つ）こと。CrazyAE の巨大 CPU で、混んでいるときに抑えが効くこと。
+
 ## 優先度2.5：アイテムの出し入れ・ストレージバス（GTNH フォークからの移植）
 
 計測（その5 と同じ spark、Nomi-CEu、サーバー）: AE2 全体 5.68%。そのうち、インターフェイスの在庫補充の `Platform.poweredExtraction` 0.46%（ほとんど液体インターフェイス）、ストレージバスの `ItemRepositoryAdapter$InventoryCache.update` 0.41%（Storage Drawers）。どちらも AE2UEL v0.56.5 と最新版で同じコード。

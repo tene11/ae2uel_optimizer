@@ -13,6 +13,9 @@
 - ME terminals (client, for FPS): re-sort at most every 250 ms while only the contents change (`terminal.resortIntervalMillis`, also the fluid terminal), build the search text/pattern/settings once per re-sort (`terminal.fastSearch`), stop re-sending the same search text to JEI (`terminal.skipSameJeiText`), share each item type's display name between screens (`terminal.shareItemNames`), and stop copying the drawn ItemStack of every slot on every frame (`terminal.cacheSlotStacks`).
 - ME terminals (client, for FPS): do not re-sort at all when only the amounts of items already shown changed (`terminal.skipCountOnlyResort`). Sorting by amount/InvTweaks and the craftable-only view still re-sort as before.
 
+### Changed
+- Crafting CPU throttle is gentler by default, so ordinary CPUs craft as fast as vanilla AE2UEL: `crafting.minCoProcessors` 8 → 64, `crafting.minCoProcessorsWhenGridBusy` 0 → 64, `crafting.targetMillisPerCpu` 5 → 10, `crafting.sharedMillisPerGrid` 10 → 20. CPUs with 64 co-processors or fewer are no longer slowed down; only bigger ones are limited when the server is busy. Existing config files keep their old values (change them or delete the lines to get the new defaults).
+
 ### Fixed
 - Crafting CPUs kept the target queues of finished jobs forever.
 - The first interfaces/machines in a pattern's target list got most of the work, especially with several CPUs crafting the same pattern.
@@ -27,6 +30,9 @@
 - P2P FE トンネル：入口の出口一覧を tick をまたいで使い回し、トンネルのつなぎ替えや網の状態が変わったときだけ作り直す（`p2p.keepOutputsTicks`、既定 20）。
 - ME ターミナル（クライアント、FPS 向け）：中身が変わっただけのときの並べ直しを 250ms に1回までにする（`terminal.resortIntervalMillis`、液体ターミナルも）、検索文字・正規表現・設定値を並べ直し1回につき1回だけ作る（`terminal.fastSearch`）、同じ検索文字を JEI に送り直さない（`terminal.skipSameJeiText`）、アイテムの表示名を画面どうしで共有する（`terminal.shareItemNames`）、スロットの描画で毎フレーム ItemStack をコピーしない（`terminal.cacheSlotStacks`）。
 - ME ターミナル（クライアント、FPS 向け）：表示中のアイテムの数だけが変わったときは並べ直さない（`terminal.skipCountOnlyResort`）。数の順・InvTweaks 順と「クラフト可能だけ表示」は今までどおり並べ直します。
+
+### 変更
+- クラフト CPU の間引きの既定値を緩めて、普通の CPU は元の AE2UEL と同じ速さで動くようにした：`crafting.minCoProcessors` 8 → 64、`crafting.minCoProcessorsWhenGridBusy` 0 → 64、`crafting.targetMillisPerCpu` 5 → 10、`crafting.sharedMillisPerGrid` 10 → 20。コプロセッサーが 64 個以下の CPU は遅くならず、それより多い CPU だけがサーバーが混んでいるときに抑えられる。すでにある設定ファイルは古い値のまま（新しい既定値にするには書き換えるか、その行を消す）。
 
 ### 修正
 - クラフト CPU が、終わったジョブの送り先の列をずっと持ち続けていた。
