@@ -77,6 +77,8 @@
 | `CraftingCPUCluster.executeCrafting` | CrazyAE | `@Redirect` ×3（`isValidItemForSlot`、`InventoryCrafting` の生成、`Platform.getContainerItem`） | 優先度2 |
 | `CraftingCPUCluster.executeCrafting` | NAE2 | `pushPattern` を包んでいる（`wrapOperation`） | 優先度2 |
 | `CraftingCPUCluster.addTile` | CrazyAE | `@Overwrite` | 優先度2 |
+| `DualityInterface.pushPattern` | NAE2 | `getTileEntity`・`pushItemsOut` を包んでいる（`wrapPushGetTE`・`wrapPushOut`）。opti が包む `contains` とは別の場所 | 優先度2 |
+| `DualityInterface.pushPattern` | AE2Enhanced | 触っている（複数）。`contains` を触っているかは未確認 | 優先度2 |
 | `CraftingCPUCluster.accelerator` | CrazyAE | 最大 `Integer.MAX_VALUE` まで増やす（65536X アクセラレータ） | 既存の間引き処理 |
 | `GridConnection.canSupportMoreChannels` | CrazyAE | `@Inject` | 1-E（触るのは `create` なので別の場所） |
 | `GridServerCache`（Better P2P） | これから opti が触る | — | 優先度4 |
@@ -458,7 +460,15 @@
 - 条件: Nomi-CEu（AE2UEL v0.56.5、AE2-VM 1.1.0）、Server thread、約51秒、TPS 19.2、MSPT 中央値 27.5ms。
 - **`executeCrafting` ÷ `pushPattern` が 2.19倍 → 1.91倍**（最初は 3.6倍）。
 - `getItemStack` 0.97% → 0.07%（`fastPending` 全体で 0.24%、うち `getListOfItem` 0.16%）。`detectAndSendChanges` 1.21% のうち 0.73% はパケットに書き込む `appendItem`（送る量そのものの重さ）。
-- [ ] **次の候補**: `DualityInterface.pushPattern` の `craftingList.contains(patternDetails)` が 0.36%（`pushPattern` 1.40% の約4分の1）。`ArrayList` を `PatternHelper.equals` / `FluidPatternDetails.equals`（入力・出力を中身まで比べる）で1つずつ比べている。CPU が渡すパターンはほとんど同じオブジェクトなので、`==` で先に探し、無いときだけ元の `contains` にする（結果は同じ）。
+- [x] **インターフェイスのパターン確認（`craftingList.contains`）を軽くする**（`crafting.fastPatternLookup`、既定オン）※実装済み・実機での確認待ち（2026-12-01）
+  - その5 の spark: `pushPattern` 1.40% のうち `ArrayList.contains` 0.36%（`FluidPatternDetails.equals` 0.22%・`PatternHelper.equals` 0.14%、どちらも `AEItemStack.equals` → パターンの NBT を丸ごと比べる）。`ArrayList.indexOf` は当たるまで `equals` を順に呼ぶので、外れたパターンの数だけ NBT 比較が走っていた。
+  - AE2UEL v0.56.5 までは `craftingList` が `ArrayList`、v0.56.6 からは `ObjectOpenHashSet`（こちらはパターンの `hashCode` が毎回走る。PackagedAuto などは重い）。
+  - CPU が渡すパターンは、インターフェイスが網に登録したものと同じオブジェクト。なので先に `==` だけで探し、見つからないときだけ元の `contains` を呼ぶ。結果は元と同じ。
+  - ワールドを入り直したあとのジョブ（パターンが NBT から読み直した別オブジェクト）は `==` で当たらないので、元の `contains` の結果を覚える（同じリスト・同じ個数の間、最大64件。`updateCraftingList` のたびに捨てる）。
+  - 実装: `DualityInterfaceMixin`（`pushPattern` の中の `List.contains` / `Set.contains` を `@WrapOperation`、どちらも `require = 0` で、AE2UEL のバージョンに合うほうだけが当たる）。`mixins.dualityInterface` で外せる。
+  - 確認済み: スタブでのコンパイルと、`==` で当たる・覚えた結果を使う・個数が変わったら捨てる、の単体テスト（Gradle ビルドと実機は未確認）。
+  - `// 要ローカル検証`: ログに `DualityInterfaceMixin` の適用エラーが出ないこと（v0.56.5 と v0.56.7 の両方）。spark で `pushPattern` の下の `ArrayList.contains` が消えること。ワールドを入り直して、途中のジョブが最後まで終わること。
+- [ ] **ついでに見つけたもの**: `pushPattern` の下で `Platform.isModLoaded` が 0.08%（NAE2 の `wrapPushGetTE` と、ブロッキングの Actually Additions 判定から）。v0.56.5 は毎回 `Loader.isModLoaded` を呼ぶ（v0.56.6 からは本家がキャッシュしている）。小さいので後回し。
 - [ ] Lazy AE2 の Level Maintainer がジョブを作る分（`submitJob`・`CraftingJob` の `MECraftingInventory`）が 0.37%。優先度3 と同じ種類。
 - ターミナル画面（FPS）の効果は、クライアント（Render thread）の spark で測る。
 
@@ -604,6 +614,23 @@
   - 小文字の表示名: `addIAE` の2つめの `toLowerCase` を、共有の名前と同じオブジェクトなら1回だけ作って使い回す。
   - 描画用の `ItemStack`: `asItemStackRepresentation()` そのものは変えない（AE2 や他の Mod は新しいコピーが返ると思って使っている）。`InternalSlotME.getStack` の中だけ、スロットごとに最後のコピーを使い回す（定義が同じオブジェクト・数が書き換えられていない間）。さらに `Size1Slot.getStack` は数がすでに1ならコピーしない。1スロット1フレームあたりのコピーが2〜3回 → 0回。
   - Mod 名は `getRegistryName().getNamespace()` を読むだけ（新しく作るものが無い）なので、覚えても効果がほぼ無く、今回は入れていない。
+- [x] **[T-4] 数だけの変化では並べ直さない**（`terminal.skipCountOnlyResort`、既定オン）※実装済み・実機での確認待ち（2026-12-01）
+  - T-1 だけだと、クラフト中は 250ms に1回（1秒に4回）、約2000種類を作り直して並べ替えていた。GTNH フォークの #1665（Fix ME terminal lag from re-sorting on every inventory update）と同じ考え方。
+  - `postUpdate` の HEAD で更新前の状態（`isMeaningful`・`isCraftable`・数が0か）を覚え、RETURN で比べる。新しい種類か、どれかが変わったら「顔ぶれが変わる更新」の印を付ける。`setViewCell`・`clear`（全部送り直し）も印を付ける。
+  - `updateView` の `changed` の読み出し（T-1 と同じ `@ModifyExpressionValue`）で、印が無く、並び順が数に左右されないなら、`changed` を消して並べ直さない。並べ直し（`changed = false` の書き込み）のところで印を戻す。
+  - 一覧（`view`）には `list` の中のオブジェクトそのものが入っていて、`postUpdate` はそれを `reset`・`add` で書き換えるだけなので、新しい数は次のフレームでそのまま表示される。
+  - 今までどおり並べ直すもの: 数の順・InvTweaks（BogoSorter）順、「クラフト可能だけ表示」（一覧が 0 個のコピーになるため）。これらは T-1 の間隔で並べ直す。
+  - AE2UEL v0.56.5 と最新版で `ItemRepo` は同じ中身。AE2Enhanced が止めているのは `postUpdate` の後ろの `updateView` の呼び出しなので、重ならない。液体ターミナル（`FluidRepo`）には入れていない（T-1 のみ）。
+  - 確認済み: スタブでのコンパイルと、数だけ→並べ直さない／新しい種類・0個になる・戻る・クラフト可能が変わる・数の順・クラフト可能だけ表示・ビューセル変更→並べ直す／設定オフで元どおり／T-1 の待ちと重ねても印が消えない、の単体テスト（Gradle ビルドと実機は未確認）。
+  - `// 要ローカル検証`: クラフト中に名前順・Mod順で開き、数が今までどおり増減して見えること、作り終わって0個になったものが消えること、新しく入ったものが出てくること。数の順に切り替えたら並び直ること。spark（Render thread）で `ItemRepo.updateView` の並べ直しがほぼ消えること。
+- **クライアントの計測（2026-12-01、T-1〜T-4 入り、Client thread、約55秒、ターミナルとクラフト状況の画面を切り替え）**
+  - フレーム全体のうち、ワールドの描画が約50%（画面の後ろでも描かれ続ける。DE のエネルギーコア 6.6%・EnderStorage のチェスト 5.8%・Advanced Rocketry の空 3.8% など）。AE2 の画面は約13.5%。
+  - AE2 の画面の中身（ターミナルを開いていた時間）: スロットのアイテム描画 5.5%（CCL の `CCRenderItem`、アイテムそのものの描画）、数の文字 `StackSizeRenderer` 1.9%、JEI の一覧（画面の横）4.3%、`ItemRepo.updateView` 0.8%。
+  - `updateView` 0.8% の中身は並べ替え 0.58% で、比べているのは BogoSorter（並べ替えが InvTweaks 順）。T-4 は InvTweaks 順では効かない設定なので、250ms ごとの並べ直しが残っている。
+  - 開いた直後（最初の10秒）は `updateView` 3.8%、ほとんどがツールチップ検索で各アイテムのツールチップを初めて作る分（`AEItemStack.getToolTip` 3.0%）。1回きり。
+  - [ ] （保留）BogoSorter の並べ方が数を使っていないなら、InvTweaks 順でも T-4 を効かせる。計測時の InvTweaks 順は並び順を切り替えた結果で、普段は使っていないので後回し。
+  - [x] T-4 が効いているかの確認: 10秒ごとの区間に分けると、並べ替えが出るのは並び順を切り替えていた区間（BogoSorter と名前順・Mod順の両方が出る）だけ。名前順・Mod順に戻したあとの最後の区間（約7秒）では、クラフト中でも並べ替えが0回。T-4 は効いている。
+  - [ ] 候補: `StackSizeRenderer`（1.9%）は数字を1スロットずつ GL の状態を切り替えて描いている。まとめて描けば少し減る（効果は小さめ）。
 - **不具合（2026-12-01、修正済み）**: `ItemRepoMixin.ae2opti$cachedSetting` の対象を `getSetting(Ljava/lang/Enum;)` と書いていたが、正しくは `getSetting(Lappeng/api/config/Settings;)`。注入に失敗して `ItemRepo` が読み込めなくなり、ME ターミナル（クラフトターミナル）が開けなかった（Nomi-CEu、AE2UEL v0.56.5、AE2Enhanced なし）。そのあと `InternalSlotMEMixin` に念のため `IAEStack` 側の書き方を足したら、`@WrapOperation` の第1引数は呼び出し側の型（`IAEItemStack`）と完全に同じでないといけないため適用に失敗し、`InternalSlotME` が読み込めずに同じくターミナルが開けなくなった（`searchField` が null の NPE はその結果）。元の書き方に戻した。
 - 確認方法:
   - 開発環境と本番 jar の両方で、`ItemRepoMixin`・`GuiFluidTerminalMixin`・`AEItemStackClientMixin`・`InternalSlotMEMixin`・`Size1SlotMixin`（`getStack`・`ItemStack.copy` は MCP 名と SRG 名の両方を書いた方式）・`ItemRepoPatternMixin` の適用エラーが出ないこと。AE2Enhanced ありのときは `mixins.ae2opti.terminal.json` が読み込まれず、起動ログに出ること。CrazyAE・ae2wut（ワイヤレス）と一緒に動くこと。`// 要ローカル検証`: CrazyAE が ItemRepo・InternalSlotME を触っていないか。

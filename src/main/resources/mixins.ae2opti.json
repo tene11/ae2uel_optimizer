@@ -10,6 +10,7 @@
     "ContainerCraftingCPUMixin",
     "CraftingCPUClusterMixin",
     "CraftingGridCacheMixin",
+    "DualityInterfaceMixin",
     "EnergyGridCacheMixin",
     "GridConnectionMixin",
     "MECraftingInventoryMixin",

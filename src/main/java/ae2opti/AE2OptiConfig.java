@@ -191,6 +191,14 @@ public class AE2OptiConfig {
         public boolean fairMediumOrder = true;
 
         @Config.Comment({
+                "Make the interface's pattern check before a push (craftingList.contains) cheap:",
+                "first look for the very same pattern object with ==, and only fall back to AE2UEL's own check when it is not found.",
+                "Vanilla compares the pattern NBT with every pattern in the interface (or runs the pattern's hashCode on newer AE2UEL).",
+                "The result is the same as vanilla AE2UEL. Needs mixins.dualityInterface."
+        })
+        public boolean fastPatternLookup = true;
+
+        @Config.Comment({
                 "Crafting CPU status screens (the CPU screen and the Crafting Status screen) normally send changes every tick.",
                 "With this on, they still update every tick, but after a heavy update (see cpuGuiSlowSendMicros)",
                 "or while the server is busy (see cpuGuiSlowMspt) they wait cpuGuiSlowInterval ticks before the next one.",
@@ -373,6 +381,15 @@ public class AE2OptiConfig {
         public int resortIntervalMillis = 250;
 
         @Config.Comment({
+                "[T-4] Do not re-sort an ME terminal's list at all when only the amounts of items already shown changed",
+                "(no item appeared or disappeared, and none became craftable or stopped being craftable).",
+                "The list holds the same objects whose amounts are updated, so the new numbers still show right away.",
+                "Still re-sorts (with terminal.resortIntervalMillis) when sorting by amount or InvTweaks,",
+                "and in the 'craftable only' view. Needs mixins.terminal."
+        })
+        public boolean skipCountOnlyResort = true;
+
+        @Config.Comment({
                 "[T-2] While building an ME terminal's list, read the search settings, lower-case the search text,",
                 "split it into words and build the search pattern (regex) once, instead of once per item type.",
                 "Same results as vanilla AE2UEL. The pattern part is skipped while AE2Enhanced is installed (it caches the pattern itself).",
@@ -454,6 +471,10 @@ public class AE2OptiConfig {
         @Config.Comment("ContainerCraftingCPU: crafting.cpuGuiAdaptiveUpdate (status screen update interval) and crafting.cpuGuiFastPending.")
         @Config.RequiresMcRestart
         public boolean craftingCpuGui = true;
+
+        @Config.Comment("DualityInterface (ME interfaces): crafting.fastPatternLookup.")
+        @Config.RequiresMcRestart
+        public boolean dualityInterface = true;
 
         @Config.Comment({
                 "GridConnection: merge detection for debug.fiberCrosstalk.",

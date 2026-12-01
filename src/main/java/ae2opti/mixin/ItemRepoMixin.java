@@ -3,8 +3,12 @@ package ae2opti.mixin;
 import ae2opti.AE2OptiConfig;
 import ae2opti.client.ClientItemNames;
 import appeng.api.config.Settings;
+import appeng.api.config.SortOrder;
+import appeng.api.config.ViewItems;
 import appeng.api.storage.data.IAEItemStack;
+import appeng.api.storage.data.IItemList;
 import appeng.api.util.IConfigManager;
+import appeng.client.gui.widgets.ISortSource;
 import appeng.client.me.ItemRepo;
 import appeng.integration.Integrations;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
@@ -13,7 +17,9 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.client.Minecraft;
 import org.objectweb.asm.Opcodes;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -36,6 +42,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  *   <li><b>[T-2] JEI 連動モードで、毎回 JEI に検索文字を送らない</b>（terminal.skipSameJeiText）:
  *       JEI の検索欄がすでに同じ文字（大文字小文字は区別しない。JEI は小文字にして持つ）なら送らない。</li>
  *   <li><b>[T-3] 小文字にした表示名を使い回す</b>（terminal.shareItemNames）: {@link ClientItemNames}。</li>
+ *   <li><b>[T-4] 数だけの変化では並べ直さない</b>（terminal.skipCountOnlyResort）: postUpdate の前後で、
+ *       「一覧に出るか」（isMeaningful）・クラフト可能か・数が0か が変わったか、新しい種類かを見る。どれも変わらず
+ *       数だけが変わったなら、changed の印を消して並べ直さない。一覧（view）には list の中のオブジェクトそのものが
+ *       入っていて、数はその中で書き換わるので、新しい数は次のフレームでそのまま表示される（GTNH の #1665 と同じ考え方）。
+ *       数の順・InvTweaks 順で並べているとき、「クラフト可能だけ表示」（一覧が 0 個のコピーになる）のときは、今までどおり。</li>
  * </ul>
  *
  * <p>AE2Enhanced との関係: AE2Enhanced は addIAE の HEAD（検索文字が空のときの近道）、addIAE の Pattern.compile と
@@ -44,6 +55,34 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(value = ItemRepo.class, remap = false)
 public abstract class ItemRepoMixin {
+
+    @Shadow
+    @Final
+    private IItemList<IAEItemStack> list;
+
+    @Shadow
+    @Final
+    private ISortSource sortSrc;
+
+    @Shadow
+    private boolean changed;
+
+    /**
+     * [T-4] 前の並べ直しのあと、一覧の顔ぶれや並び（数以外）が変わりうる更新があったか。
+     * 最初の一覧は必ず作るので true から始める。
+     */
+    @Unique
+    private boolean ae2opti$structural = true;
+
+    /** [T-4] postUpdate の間だけ持つ、更新前の状態（null = 新しい種類、または見ていない） */
+    @Unique
+    private IAEItemStack ae2opti$updating;
+    @Unique
+    private boolean ae2opti$wasMeaningful;
+    @Unique
+    private boolean ae2opti$wasCraftable;
+    @Unique
+    private boolean ae2opti$wasZero;
 
     /** 前に「中身が変わった」で並べ直した時刻（ミリ秒） */
     @Unique
@@ -73,11 +112,75 @@ public abstract class ItemRepoMixin {
         this.ae2opti$tooltipSetting = null;
     }
 
-    /** [T-1] 「中身が変わった」だけなら、前の並べ直しから resortIntervalMillis たつまで待つ */
+    /** [T-4] 更新の前の状態を覚える（すでに並べ直しが決まっているなら見ない） */
+    @Inject(method = "postUpdate", at = @At("HEAD"))
+    private void ae2opti$beforeUpdate(IAEItemStack is, CallbackInfo ci) {
+        this.ae2opti$updating = null;
+        if (this.ae2opti$structural || !AE2OptiConfig.terminal.skipCountOnlyResort || is == null) {
+            return;
+        }
+        final IAEItemStack st = this.list.findPrecise(is);
+        if (st == null) {
+            // 新しい種類
+            this.ae2opti$structural = true;
+            return;
+        }
+        this.ae2opti$updating = st;
+        this.ae2opti$wasMeaningful = st.isMeaningful();
+        this.ae2opti$wasCraftable = st.isCraftable();
+        this.ae2opti$wasZero = st.getStackSize() == 0;
+    }
+
+    /** [T-4] 数以外（一覧に出るか・クラフト可能か・0個か）が変わったら、並べ直しが必要 */
+    @Inject(method = "postUpdate", at = @At("RETURN"))
+    private void ae2opti$afterUpdate(IAEItemStack is, CallbackInfo ci) {
+        final IAEItemStack st = this.ae2opti$updating;
+        if (st == null) {
+            return;
+        }
+        this.ae2opti$updating = null;
+        if (st.isMeaningful() != this.ae2opti$wasMeaningful
+                || st.isCraftable() != this.ae2opti$wasCraftable
+                || (st.getStackSize() == 0) != this.ae2opti$wasZero) {
+            this.ae2opti$structural = true;
+        }
+    }
+
+    /** [T-4] ビューセルの変更・一覧の作り直し（全部送り直し）は、顔ぶれが変わる */
+    @Inject(method = {"setViewCell", "clear"}, at = @At("HEAD"))
+    private void ae2opti$markStructural(CallbackInfo ci) {
+        this.ae2opti$structural = true;
+    }
+
+    /** [T-4] 並べ直しが行われる（changed = false が書かれる）ところで、印を戻す */
+    @Inject(method = "updateView",
+            at = @At(value = "FIELD", target = "Lappeng/client/me/ItemRepo;changed:Z", opcode = Opcodes.PUTFIELD))
+    private void ae2opti$resorted(CallbackInfo ci) {
+        this.ae2opti$structural = false;
+    }
+
+    /** [T-4] 数の順・InvTweaks 順・「クラフト可能だけ表示」は、数だけの変化でも並べ直しが要る */
+    @Unique
+    private boolean ae2opti$countOnlyIsSafe() {
+        final Enum<?> sortBy = this.sortSrc.getSortBy();
+        if (sortBy == SortOrder.AMOUNT || sortBy == SortOrder.INVTWEAKS) {
+            return false;
+        }
+        return this.sortSrc.getSortDisplay() != ViewItems.CRAFTABLE;
+    }
+
+    /**
+     * [T-4] 数だけが変わったのなら、並べ直さずに changed の印を消す。
+     * [T-1] それ以外で「中身が変わった」だけなら、前の並べ直しから resortIntervalMillis たつまで待つ。
+     */
     @ModifyExpressionValue(method = "updateView",
             at = @At(value = "FIELD", target = "Lappeng/client/me/ItemRepo;changed:Z", opcode = Opcodes.GETFIELD))
     private boolean ae2opti$throttleResort(boolean changed) {
         if (!changed) {
+            return false;
+        }
+        if (AE2OptiConfig.terminal.skipCountOnlyResort && !this.ae2opti$structural && this.ae2opti$countOnlyIsSafe()) {
+            this.changed = false;
             return false;
         }
         final int interval = AE2OptiConfig.terminal.resortIntervalMillis;
