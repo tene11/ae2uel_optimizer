@@ -17,7 +17,6 @@
     "MECraftingInventoryMixin",
     "PartP2PFEPowerInputMixin",
     "PartP2PFEPowerMixin",
-    "PlatformMixin",
     "TickHandlerMixin"
   ],
   "client": [

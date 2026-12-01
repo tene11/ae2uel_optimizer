@@ -64,7 +64,6 @@ public abstract class GridServerCacheMixin {
 
     // ---- 1. 周波数の衝突 ----
 
-    // 要ローカル検証: linkP2P の中で currentTimeMillis を呼んでいるのは1か所だけ／その時点で P2PCache のローカル変数は cache の1つだけ
     @ModifyExpressionValue(method = "linkP2P",
             at = @At(value = "INVOKE", target = "Ljava/lang/System;currentTimeMillis()J"))
     private long ae2opti$safeFrequency(long original, @Local P2PCache cache) {

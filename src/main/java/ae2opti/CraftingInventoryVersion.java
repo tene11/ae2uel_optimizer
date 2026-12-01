@@ -12,4 +12,10 @@ public interface CraftingInventoryVersion {
 
     /** injectItems（MODULATE）で在庫が増えるたびに1つ進む番号 */
     long ae2opti$getVersion();
+
+    /**
+     * false の間は、injectItems で番号を進めない。
+     * クラフトCPUが取り出した材料をそのまま戻すとき（在庫は増えていない）に使う。
+     */
+    void ae2opti$setCountInjections(boolean count);
 }

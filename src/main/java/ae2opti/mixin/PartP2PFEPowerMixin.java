@@ -91,7 +91,7 @@ public abstract class PartP2PFEPowerMixin implements FEP2PState {
     @Unique
     private double ae2opti$taxPaid;
 
-    // 要ローカル検証: World.getTileEntity は MC のメソッドなので remap = true（refmap で func_175625_s に変換される）
+    // World.getTileEntity は MC のメソッドなので remap = true（refmap で func_175625_s に変換される）
     @WrapOperation(method = "getAttachedEnergyStorage",
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraft/world/World;getTileEntity(Lnet/minecraft/util/math/BlockPos;)Lnet/minecraft/tileentity/TileEntity;",

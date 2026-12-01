@@ -33,7 +33,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(targets = "appeng.parts.p2p.PartP2PFEPower$InputEnergyStorage", remap = false)
 public abstract class PartP2PFEPowerInputMixin {
 
-    // 要ローカル検証: 内部クラスから外側のインスタンスへの合成フィールド名が this$0 であること
     @Shadow
     @Final
     PartP2PFEPower this$0;
@@ -63,7 +62,6 @@ public abstract class PartP2PFEPowerInputMixin {
 
     // ---- [P-2]（元の配分処理のとき） ----
 
-    // 要ローカル検証: 1周目の receiveEnergy が ordinal 0 であること（v0.56.6 / v0.56.7 のソースでは 0 = 1周目、1 = 2周目）
     @ModifyExpressionValue(method = "receiveEnergy",
             at = @At(value = "INVOKE",
                     target = "Lnet/minecraftforge/energy/IEnergyStorage;receiveEnergy(IZ)I",
@@ -75,7 +73,6 @@ public abstract class PartP2PFEPowerInputMixin {
         return received;
     }
 
-    // 要ローカル検証: 2周目の getOutputs() が ordinal 2 で、呼び出し先のクラスが PartP2PFEPower になっていること
     @SuppressWarnings({"rawtypes", "unchecked"})
     @WrapOperation(method = "receiveEnergy",
             at = @At(value = "INVOKE",

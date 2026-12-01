@@ -5,10 +5,12 @@ import ae2opti.AE2OptiConfig;
 import ae2opti.CraftingBudgetHolder;
 import ae2opti.CraftingInventoryVersion;
 import ae2opti.MediumQueueMap;
+import appeng.api.config.Actionable;
 import appeng.api.networking.IGrid;
 import appeng.api.networking.crafting.ICraftingMedium;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.networking.energy.IEnergyGrid;
+import appeng.api.networking.security.IActionSource;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.util.WorldCoord;
 import appeng.crafting.MECraftingInventory;
@@ -49,7 +51,8 @@ import java.util.Queue;
  *       ただし前のtickに止められたCPUは止めない（同じCPUばかり後回しにならないように）。</li>
  *   <li>送り先のキャッシュ: このtick「埋まっている」と答えた送り先には、同じ網の中で聞き直さない。</li>
  *   <li>材料チェックの省略: パターンの送り先がすべて「埋まっている」と分かっているなら、canCraft を呼ばない。</li>
- *   <li>材料不足を覚える: canCraft が false だったパターンは、CPUの在庫が増えるまで canCraft を呼ばない。</li>
+ *   <li>材料不足を覚える: canCraft が false だったパターンは、CPUの在庫が増えるまで canCraft を呼ばない
+ *       （取り出した材料を戻すだけの「戻し入れ」は、在庫が増えたとは数えない）。</li>
  *   <li>送り先の順番待ちの列（visitedMediums）を、パターンのハッシュ計算をしない IdentityHashMap にする。</li>
  *   <li>送り先の偏りをなくす: 列を網で1つにし、作り直すたびに先頭をずらす（{@link MediumQueueMap}）。</li>
  * </ol>
@@ -321,6 +324,38 @@ public abstract class CraftingCPUClusterMixin {
         return result;
     }
 
+    /**
+     * [E] の続き: executeCrafting の中の「戻し入れ」では、在庫の番号（{@link CraftingInventoryVersion}）を進めない。
+     *
+     * <p>executeCrafting は、材料を取り出したあと送り先が受け取らなかった（pushPattern が false）ときや、
+     * 取り出しが途中で足りなくなったときに、取り出した材料を injectItems でそのまま戻す。
+     * これで番号が進むと、覚えていた材料不足がすべて捨てられ、ブロッキングモードのインターフェースや
+     * 詰まった機械が多いと [E] がほとんど効かなくなっていた。</p>
+     *
+     * <p>戻し入れは、同じパターンの処理の中で取り出した物を戻すだけで、取り出しから戻すまでの間に
+     * canCraft は呼ばれない。なので戻したあとの在庫は、材料不足を覚えたときより増えていない（結果は元と同じ）。</p>
+     *
+     * <p>executeCrafting の中の injectItems はこの戻し入れ（2か所）だけ。ほかの Mod が executeCrafting を
+     * 書き換えていて当たらなくても、[E] が効きにくくなるだけなので require = 0。</p>
+     */
+    @WrapOperation(method = "executeCrafting",
+            at = @At(value = "INVOKE",
+                    target = "Lappeng/crafting/MECraftingInventory;injectItems(Lappeng/api/storage/data/IAEItemStack;Lappeng/api/config/Actionable;Lappeng/api/networking/security/IActionSource;)Lappeng/api/storage/data/IAEItemStack;"),
+            require = 0)
+    private IAEItemStack ae2opti$putBackWithoutVersion(MECraftingInventory inv, IAEItemStack input, Actionable mode,
+            IActionSource src, Operation<IAEItemStack> original) {
+        if (!(inv instanceof CraftingInventoryVersion)) {
+            return original.call(inv, input, mode, src);
+        }
+        final CraftingInventoryVersion counter = (CraftingInventoryVersion) inv;
+        counter.ae2opti$setCountInjections(false);
+        try {
+            return original.call(inv, input, mode, src);
+        } finally {
+            counter.ae2opti$setCountInjections(true);
+        }
+    }
+
     /** このパターンの送り先が、このtick全部「埋まっている」と分かっているなら true */
     @Unique
     private boolean ae2opti$allTargetsKnownBusy(ICraftingPatternDetails details) {
@@ -362,8 +397,11 @@ public abstract class CraftingCPUClusterMixin {
         final boolean cut = this.ae2opti$emergencyCut;
         this.ae2opti$cutLastTick = cut;
 
-        // 止められたtickの時間は参考にならないので、cap は動かさない
-        if (cut || this.ae2opti$targetNanos < 0 || this.ae2opti$cap < 0) {
+        // 止められたtickの時間は参考にならないので、cap は動かさない。
+        // executeCrafting まで進まなかったtick（直近3tickで使い切っていて、送れる回数が0以下）も動かさない。
+        // AE2 は「4tickで合計 accelerator+1 回まで」なので、たくさん送ったあとの3tickは何もしない。
+        // そこで時間が短いからと cap を増やすと、3tickで約1.4倍になり、目標時間を超えたまま落ち着いてしまう。
+        if (cut || !this.ae2opti$ran || this.ae2opti$targetNanos < 0 || this.ae2opti$cap < 0) {
             return;
         }
         final long target = Math.max(1L, this.ae2opti$targetNanos);

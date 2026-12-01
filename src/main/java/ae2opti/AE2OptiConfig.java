@@ -442,7 +442,8 @@ public class AE2OptiConfig {
                 "Vanilla AE2UEL first tries the move as a simulation, pays for that amount, and then does the same move again,",
                 "so the ME network (or the other inventory) is walked twice. Same items moved and same results as vanilla;",
                 "the only difference is that power is no longer paid for items that did not move. Simulations are unchanged.",
-                "Needs mixins.platform."
+                "Needs mixins.platform (off by default). Has no effect when NAE2 or AE2Enhanced is installed: they load appeng.util.Platform before",
+                "late mixins can apply, so the mixin is skipped with a warning in the log (harmless). Not loaded at all with AE2Enhanced."
         })
         public boolean directPoweredTransfer = true;
 
@@ -511,9 +512,13 @@ public class AE2OptiConfig {
         @Config.RequiresMcRestart
         public boolean dualityInterface = true;
 
-        @Config.Comment("Platform.poweredExtraction / poweredInsert: storage.directPoweredTransfer.")
+        @Config.Comment({
+                "Platform.poweredExtraction / poweredInsert: storage.directPoweredTransfer.",
+                "Off by default: NAE2 and AE2Enhanced load appeng.util.Platform too early, so it has no effect in most packs.",
+                "Turn it on only when neither is installed (if it cannot apply, a warning is logged and the game still starts)."
+        })
         @Config.RequiresMcRestart
-        public boolean platform = true;
+        public boolean platform = false;
 
         @Config.Comment("Storage bus on Storage Drawers (ItemRepositoryAdapter): storage.cacheDrawerStacks.")
         @Config.RequiresMcRestart

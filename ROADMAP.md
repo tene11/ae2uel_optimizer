@@ -528,6 +528,16 @@
 - [ ] 次の候補: `executeCrafting` の中の `CraftingGridCache.getMediums` 0.21%（送り先の列を作り直すときに、パターンを鍵にしたハッシュ表を引く → パターンの `hashCode` / `equals`）。`allTargetsKnownBusy` で使っている同じオブジェクトで引くキャッシュ（`ae2opti$getMediumsCached`）をこちらにも使う。
 - [ ] 次の候補: `executeCrafting` の中の `AEItemStack.fromItemStack` 0.26%（`getRegisteredStack` と鉱石辞書）。どこから呼ばれているか要確認。
 
+### 計測 その8（2026-12-01 夜、1.1.0 前、Nomi-CEu、Server thread、約340秒）
+
+- この spark は親より子の時間が多いところがある（Java 25 / Cleanroom で起きている？）。下の数字は、いちばん内側のサンプルで数え直した「サーバー tick に対する割合」の概算で、上の計測（スレッド全体に対する %）とはそのまま比べられない。
+- AE2 全体 約17%（平均 MSPT 約23ms で約4ms/t）。GregTech 約40%、Ender IO 約12% に次ぐ3番目。
+- 内訳: クラフト CPU 4.1%（`pushPattern` 1.2%、`isBusy` 0.9%）、GT の ME Stocking Bus の取り出し 3.4%（ほとんどがドロワーのストレージバスで、実際にアイテムを動かしている分）、Nomi Labs の搬入チェック 1.8%、P2P FE 1.6%、インターフェース・ストレージバスの tick 1.6%。
+- [ ] 次の候補: `MEInventoryHandler.passesBlackOrWhitelist` → `PrecisePriorityList.isEmpty` 約1.1%。`ItemList.isEmpty()` が毎回イテレーターを作っている。リストの version で結果を覚える。
+- [ ] 次の候補: P2P FE の出口の隣のタイル探し（[P-1] の `ae2opti$cachedTile`）約0.4%。キャッシュが同じ tick の中だけなので、出口ごと1tick1回の呼び出しでは毎回外れている。tick をまたいで覚え、`onNeighborChanged` とタイルの無効化で捨てる。
+- [ ] 次の候補: Ender IO の導管などから Energy Acceptor に直接入る FE（`ForgeEnergyAdapter.receiveEnergy`）約0.8%。[P-4] のバッファ（AcceptorBuffers）を P2P 以外にも広げる。
+- [ ] 次の候補（AE2 以外）: PackagedDraconic の `TileFusionCrafter` 約2.8%（作業中に毎tick `PacketSyncCrafter.sync` 1.4%、`getInjectors` の stream 1.4%）。PackagedDraconic 用の mixin 設定に入れられる。
+
 ## 優先度3：AE2 Fluid Crafting の Fluid Level Maintainer（4.1%）
 
 - [ ] `onStorageUpdate` がストレージの更新イベントのたびに `doWork` を呼んでいます（3.7%）。その先の `MultiCraftingTracker.handleCrafting` が、毎回 `CraftingJob` を生成します（3.3%）。

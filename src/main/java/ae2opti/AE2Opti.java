@@ -24,6 +24,7 @@ public class AE2Opti {
      * AE2Enhanced が入っているか（preInit で決まる）。
      * AE2Enhanced は canCraft の失敗を覚えるので、crafting.skipCraftCheckWhenAllBusy と
      * crafting.cacheCraftCheckFailures はこれが true のとき働かない。
+     * storage.directPoweredTransfer（mixins.ae2opti.platform.json）も読み込まない（{@link AE2OptiMixinLoader}）。
      */
     public static boolean ae2EnhancedLoaded = false;
 
@@ -36,6 +37,7 @@ public class AE2Opti {
         }
         if (ae2EnhancedLoaded) {
             LOGGER.info("AE2Enhanced found: the terminal search pattern cache (mixins.ae2opti.terminal.json) is not loaded (AE2Enhanced caches the pattern itself).");
+            LOGGER.info("AE2Enhanced found: storage.directPoweredTransfer (mixins.ae2opti.platform.json) is not loaded (AE2Enhanced loads appeng.util.Platform before late mixins can apply).");
         }
         if (ae2EnhancedLoaded && AE2OptiConfig.crafting.cacheCraftCheckFailures) {
             LOGGER.info("AE2Enhanced found: crafting.cacheCraftCheckFailures is turned off (AE2Enhanced caches canCraft failures).");

@@ -8,7 +8,7 @@ How AE2UEL Optimizer was tested and how its performance was measured.
 
 ## English
 
-### Test environment (2026/11/30)
+### Test environment (2026/12/02)
 
 Tests are done on a late-game Nomi-CEu world.
 
@@ -47,6 +47,20 @@ To measure under the same conditions, use the same Nomi-CEu version and the same
 - AE2UEL Optimizer config: all defaults.
 - Measuring time: about 10 minutes per run.
 
+**Game settings** (`options.txt`, settings that can affect the measurement)
+
+| Setting | Value |
+|---|---|
+| Render distance (`renderDistance`) | 8 chunks (in singleplayer this is also the server's view distance) |
+| Max FPS (`maxFps`) / VSync | 60 / on |
+| Graphics (`fancyGraphics`) | Fast |
+| Smooth lighting (`ao`) | Off |
+| Clouds / particles / entity shadows | Off / minimal / off |
+| Mipmap levels | 0 |
+| GUI scale | 3 |
+| VBO / FBO | On / on |
+| Pause on lost focus (`pauseOnLostFocus`) | On (window kept in front while measuring) |
+
 **PC specs**
 
 | Item | Value |
@@ -80,12 +94,31 @@ The only change is whether AE2UEL Optimizer is installed. Mods, world, place and
 
 **Results**
 
+Heavy crafting (32 Heart Of A Universe), AE2UEL Optimizer 1.1.0, measured on 2026/12/01–02. Values are ms per tick (inclusive time ÷ number of ticks).
+
+| | Forge, without | Forge, with | Cleanroom, without | Cleanroom, with |
+|---|---|---|---|---|
+| TPS (measured) | 6.96 | **20.0** | 11.3 | **20.0** |
+| Real time per tick | 143.4 ms | **35.5 ms** | 85.2 ms | **30.1 ms** |
+| AE2 total (`appeng.me`) | 104.2 ms | **6.2 ms** | 58.6 ms | **5.9 ms** |
+| `TickHandler.onTick` | 91.6 ms | **4.5 ms** | 48.6 ms | **4.4 ms** |
+| `CraftingGridCache.onUpdateTick` | 90.1 ms | **3.4 ms** | 47.4 ms | **3.4 ms** |
+| `CraftingCPUCluster.executeCrafting` | 90.0 ms | **3.3 ms** | 47.3 ms | **3.3 ms** |
+| `EnergyGridCache.extractAEPower` | 25.1 ms | **0.23 ms** | 17.3 ms | **0.18 ms** |
+| `EnergyGridCache.injectPower` | 6.3 ms | **0.23 ms** | 5.2 ms | **0.25 ms** |
+| `PartP2PFEPower` | 9.4 ms | **0.47 ms** | 7.6 ms | **0.37 ms** |
+| `ContainerCraftingCPU` / `ContainerCraftingStatus` | 0.32 ms | 0.47 ms | 0.73 ms | 0.43 ms |
+
+- "Real time per tick" is the sampled time inside the server tick divided by the number of ticks. The MSPT shown by spark/flare was lower than this in the runs below 20 TPS, so TPS and this value are used instead.
+- 10-second windows without tick statistics in the profile are left out.
+- `ContainerCraftingCPU` / `ContainerCraftingStatus` only runs while the crafting status screen is open. The screen was open for a different length of time in each run (10-second windows with the screen open: 5 / 38 / 15 / 32 in the column order above). Use this row only as a reference.
+
 
 ---
 
 ## 日本語
 
-### テスト環境 (2026/11/30)
+### テスト環境 (2026/12/02)
 
 テストにはNomi-CEu の最終盤のワールドで行っています。
 
@@ -126,6 +159,20 @@ The only change is whether AE2UEL Optimizer is installed. Mods, world, place and
 - AE2UEL Optimizer のconfig　は全てデフォルト
 - 計測時間：1回あたり約10分。
 
+**ゲームの設定**（`options.txt`、計測に影響しうる項目）
+
+| 項目 | 値 |
+|---|---|
+| 描画距離（`renderDistance`） | 8 チャンク（シングルプレイではサーバーの視界距離も同じ） |
+| 最大 FPS（`maxFps`）／VSync | 60／オン |
+| グラフィック（`fancyGraphics`） | 軽量 |
+| スムースライティング（`ao`） | オフ |
+| 雲／パーティクル／エンティティの影 | オフ／最小／オフ |
+| ミップマップレベル | 0 |
+| GUI の大きさ | 3 |
+| VBO／FBO | オン／オン |
+| フォーカスが外れたら一時停止（`pauseOnLostFocus`） | オン（計測中はウィンドウを前面のまま） |
+
 **PCスペック**
 
 | 項目 | 内容 |
@@ -158,3 +205,22 @@ The only change is whether AE2UEL Optimizer is installed. Mods, world, place and
 | `ContainerCraftingCPU` / `ContainerCraftingStatus` | CPU の状況画面（開いている間だけ） |
 
 **計測結果**
+
+大量クラフト中（Heart Of A Universe を32個）、AE2UEL Optimizer 1.1.0、2026/12/01〜02 に計測。値は 1tick あたりの ms（inclusive の時間 ÷ tick 数）です。
+
+| | Forge・なし | Forge・あり | Cleanroom・なし | Cleanroom・あり |
+|---|---|---|---|---|
+| 実測 TPS | 6.96 | **20.0** | 11.3 | **20.0** |
+| 1tick の実処理時間 | 143.4 ms | **35.5 ms** | 85.2 ms | **30.1 ms** |
+| AE2 全体（`appeng.me`） | 104.2 ms | **6.2 ms** | 58.6 ms | **5.9 ms** |
+| `TickHandler.onTick` | 91.6 ms | **4.5 ms** | 48.6 ms | **4.4 ms** |
+| `CraftingGridCache.onUpdateTick` | 90.1 ms | **3.4 ms** | 47.4 ms | **3.4 ms** |
+| `CraftingCPUCluster.executeCrafting` | 90.0 ms | **3.3 ms** | 47.3 ms | **3.3 ms** |
+| `EnergyGridCache.extractAEPower` | 25.1 ms | **0.23 ms** | 17.3 ms | **0.18 ms** |
+| `EnergyGridCache.injectPower` | 6.3 ms | **0.23 ms** | 5.2 ms | **0.25 ms** |
+| `PartP2PFEPower` | 9.4 ms | **0.47 ms** | 7.6 ms | **0.37 ms** |
+| `ContainerCraftingCPU` / `ContainerCraftingStatus` | 0.32 ms | 0.47 ms | 0.73 ms | 0.43 ms |
+
+- 「1tick の実処理時間」は、サーバーの tick の中でサンプリングされた時間を tick 数で割ったものです。TPS が 20 を下回った計測では spark/flare が表示する MSPT がこれより小さく出ていたので、代わりに TPS とこの値を使っています。
+- プロファイルの中で tick の統計が抜けている 10 秒区間は除いています。
+- `ContainerCraftingCPU` / `ContainerCraftingStatus` はクラフト状況の画面を開いている間だけ動く処理です。計測ごとに画面を開いていた時間が違います（画面を開いていた 10 秒区間の数：表の列の順に 5・38・15・32）。この行は参考値です。

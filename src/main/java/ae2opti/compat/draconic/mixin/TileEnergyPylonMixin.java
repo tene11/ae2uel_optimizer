@@ -82,7 +82,7 @@ public abstract class TileEnergyPylonMixin implements ILongEnergyReceiver {
 
     // ---- 出力モード ----
 
-    // 要ローカル検証: update() は MC の ITickable の上書きなので、開発環境では "update"、本番では "func_73660_a"
+    // update() は MC の ITickable の上書きなので、開発環境では "update"、本番では "func_73660_a"
     @WrapOperation(method = {"update", "func_73660_a"},
             at = @At(value = "INVOKE",
                     target = "Lcom/brandon3055/brandonscore/blocks/TileEnergyBase;sendEnergyToAll(Lnet/minecraft/world/IBlockAccess;Lnet/minecraft/util/math/BlockPos;I)I"))
