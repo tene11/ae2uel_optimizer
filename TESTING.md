@@ -11,6 +11,7 @@ How AE2UEL Optimizer was tested and how its performance was measured.
 ### Test environment (2026/12/02)
 
 Tests are done on a late-game Nomi-CEu world.
+Test world: [TestingWorld v1](https://github.com/tene11/ae2uel_optimizer/releases/tag/testing-world-v1)
 
 **Versions**
 
@@ -46,6 +47,7 @@ To measure under the same conditions, use the same Nomi-CEu version and the same
 - Only the server thread (`Server thread`) was measured. Sampling interval: 4 ms.
 - AE2UEL Optimizer config: all defaults.
 - Measuring time: about 10 minutes per run.
+- Test location: around X30, Y92, Z20 in the Void (DIM119)
 
 **Game settings** (`options.txt`, settings that can affect the measurement)
 
@@ -121,6 +123,8 @@ Heavy crafting (32 Heart Of A Universe), AE2UEL Optimizer 1.1.0, measured on 202
 ### テスト環境 (2026/12/02)
 
 テストにはNomi-CEu の最終盤のワールドで行っています。
+検証ワールド: [TestingWorld v1](https://github.com/tene11/ae2uel_optimizer/releases/tag/testing-world-v1)
+
 
 **バージョン**
 
@@ -158,6 +162,7 @@ Heavy crafting (32 Heart Of A Universe), AE2UEL Optimizer 1.1.0, measured on 202
 - サーバーのスレッド（`Server thread`）だけを計測。サンプリング間隔は 4ms。
 - AE2UEL Optimizer のconfig　は全てデフォルト
 - 計測時間：1回あたり約10分。
+- 測定場所：Void (DIM119) X30, Y92, Z20 付近
 
 **ゲームの設定**（`options.txt`、計測に影響しうる項目）
 
