@@ -16,6 +16,7 @@ import java.util.List;
  *     <li>mixins.ae2opti.betterp2p.json … Better P2P（betterp2p）</li>
  *     <li>mixins.ae2opti.draconic.json … Draconic Evolution（draconicevolution）</li>
  *     <li>mixins.ae2opti.packageddraconic.json … PackagedDraconic（packageddraconic）</li>
+ *     <li>mixins.ae2opti.gregtech.json … GregTech CEu（gregtech）の ME ハッチ・バス</li>
  * </ul>
  *
  * <p>mixins.ae2opti.terminal.json（ItemRepo の Pattern.compile のキャッシュ）は逆に、AE2Enhanced（ae2enhanced）が
@@ -38,10 +39,11 @@ public class AE2OptiMixinLoader implements ILateMixinLoader {
     private static final String PACKAGED_DRACONIC_CONFIG = "mixins.ae2opti.packageddraconic.json";
     private static final String TERMINAL_CONFIG = "mixins.ae2opti.terminal.json";
     private static final String PLATFORM_CONFIG = "mixins.ae2opti.platform.json";
+    private static final String GREGTECH_CONFIG = "mixins.ae2opti.gregtech.json";
 
     @Override
     public List<String> getMixinConfigs() {
-        return Arrays.asList(MAIN_CONFIG, TERMINAL_CONFIG, PLATFORM_CONFIG, BETTER_P2P_CONFIG, DRACONIC_CONFIG, PACKAGED_DRACONIC_CONFIG);
+        return Arrays.asList(MAIN_CONFIG, TERMINAL_CONFIG, PLATFORM_CONFIG, BETTER_P2P_CONFIG, DRACONIC_CONFIG, PACKAGED_DRACONIC_CONFIG, GREGTECH_CONFIG);
     }
 
     @Override
@@ -53,6 +55,8 @@ public class AE2OptiMixinLoader implements ILateMixinLoader {
                 return context.isModPresent("draconicevolution");
             case PACKAGED_DRACONIC_CONFIG:
                 return context.isModPresent("packageddraconic");
+            case GREGTECH_CONFIG:
+                return context.isModPresent("gregtech");
             case TERMINAL_CONFIG:
                 return !context.isModPresent("ae2enhanced");
             case PLATFORM_CONFIG:

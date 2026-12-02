@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+- GregTech CEu ME Stocking Bus: when the bus re-reads its slots from the ME network (every `updateIntervals` ticks, and before every recipe start with Nomi Labs), slots whose item and amount did not change are no longer reported as changed. Multiblocks waiting for inputs stop searching their recipes again each time (`gregtech.skipUnchangedStock`, `mixins.gregtechMe`). Only loaded with GregTech CEu.
+
+### 追加
+- GregTech CEu の ME Stocking Bus：網から数を取り直したとき（`updateIntervals` ごと、Nomi Labs があるとレシピを始める前にも）、アイテムも数も変わっていないスロットを「変わった」と知らせない。材料待ちのマルチブロックが、そのたびにレシピ探索をやり直さなくなる（`gregtech.skipUnchangedStock`、`mixins.gregtechMe`）。GregTech CEu があるときだけ読み込む。
+
 ## [1.1.0] - 2026-12-02
 
 ### Added

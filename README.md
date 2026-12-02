@@ -38,6 +38,9 @@ Debug tools are off by default.
 - Do powered transfers in one move (`directPoweredTransfer`, off by default via `mixins.platform`; no effect with NAE2/AE2Enhanced)
 - Lighter storage buses on Storage Drawers (`cacheDrawerStacks`)
 
+**GregTech CEu ME hatches and buses** (only with GregTech CEu)
+- ME Stocking Bus: do not report slots as changed when the amount is the same, so waiting multiblocks stop searching recipes again (`gregtech.skipUnchangedStock`)
+
 **ME terminals** (client, for FPS)
 - Re-sort at most every 250 ms (`resortIntervalMillis`)
 - Do not re-sort when only amounts change (`skipCountOnlyResort`)
@@ -143,6 +146,9 @@ AE2UEL Optimizer は、AE2UELの動作を最適化、修正するmodです。
 **アイテムの出し入れ・ストレージバス**
 - 電力つきの出し入れを1回で済ませる（`directPoweredTransfer`。`mixins.platform` で既定オフ。NAE2・AE2Enhanced があると効かない）
 - ドロワーに付けたストレージバスを軽くする（`cacheDrawerStacks`）
+
+**GregTech CEu の ME ハッチ・バス**（GregTech CEu があるときだけ）
+- ME Stocking Bus：数が変わっていないスロットを「変わった」と知らせず、材料待ちのマルチブロックがレシピ探索をやり直さないようにする（`gregtech.skipUnchangedStock`）
 
 **ME ターミナル**（クライアント、FPS 向け）
 - 並べ直しを 250ms に1回までにする（`resortIntervalMillis`）

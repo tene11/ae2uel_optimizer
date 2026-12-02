@@ -63,6 +63,7 @@ dependencies {
     compileOnly rfg.deobf('curse.maven:packagedauto-308380:7222356')         // 1.12.2-1.0.23.72
     compileOnly rfg.deobf('curse.maven:packageddraconic-833931:6904341')     // 1.12.2-1.0.4.24
     compileOnly rfg.deobf('curse.maven:flux-networks-248020:3178199')        // 1.12.2-4.1.1.34
+    compileOnly rfg.deobf('curse.maven:gregtech-ce-unofficial-557242:5519022') // Nomi-CEu 1.7.7 の manifest にあるファイル（2.8.10 のはず）
 
 
 

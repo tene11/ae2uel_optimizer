@@ -538,6 +538,28 @@
 - [ ] 次の候補: Ender IO の導管などから Energy Acceptor に直接入る FE（`ForgeEnergyAdapter.receiveEnergy`）約0.8%。[P-4] のバッファ（AcceptorBuffers）を P2P 以外にも広げる。
 - [ ] 次の候補（AE2 以外）: PackagedDraconic の `TileFusionCrafter` 約2.8%（作業中に毎tick `PacketSyncCrafter.sync` 1.4%、`getInjectors` の stream 1.4%）。PackagedDraconic 用の mixin 設定に入れられる。
 
+## 優先度2.7：GregTech CEu の ME ハッチ・バス（2026-12-02〜）
+
+対象は GTCEu 2.8.10（Nomi-CEu 1.7.7 同梱、`updateIntervals` は既定の 40）。ソースは GTCEu の v2.8.10 タグと Nomi Labs で確認した。
+
+**負荷の原因候補（ソースを読んだ結果）**
+- Stocking Bus / Hatch は `updateIntervals` ごとに、16 スロットを `Integer.MAX_VALUE` で SIMULATE 取り出しして数を取り直す（毎回、網の全ストレージをたどる）。
+- Nomi Labs（`MultiblockRecipeLogicMixin` / `MetaTileEntityMEStockingBusMixin`）は増殖対策として、`prepareRecipe` / `prepareRecipeDistinct` の前に毎回、マルチブロックのすべての Stocking で `syncME`（autoPull なら `refreshList` も）を呼ぶ。計測 その8 の「Nomi Labs の搬入チェック 1.8%」はこれ。
+- アイテム用スロット（`ExportOnlyAEItemSlot.setStack`）は中身が同じでも毎回通知する → 材料待ちのマルチブロックがそのたびにレシピ探索をやり直す。液体用（`ExportOnlyAEFluidSlot`）は GT 側がもともと同じならやめている。
+- Stocking の `extractItem` は、呼ばれるたびに網から本当に取り出す。GT の `Recipe.matches` は表示中の数（`getStackInSlot`）で判断し、取り出せた量は確かめない。
+- 通常の Input Bus / Hatch・Output Bus / Hatch は `updateIntervals` ごとにスロット単位で出し入れするだけ。数が多くなければ小さいと見ている。
+
+**やらないこと**
+- 在庫の数を網の一覧（`getStorageList`）から読む案は見送り。一覧にあっても取り出せない物（取り出し禁止・「取り出せない物も表示」のストレージバス、セキュリティ）で、材料なしにレシピが動く（増殖）。Nomi Labs の増殖対策の前提も崩れる。
+
+- [x] **[G-1] Stocking Bus：中身が同じなら通知しない**（`gregtech.skipUnchangedStock`、既定オン）※実装済み・実機での確認待ち（2026-12-02）
+  - 実装: `compat/gregtech/mixin/ExportOnlyAEItemSlotMixin`（`setStack` の HEAD、cancellable）。比べるのは `StockCompare.isSame`（アイテム・メタデータ・NBT・capability・数。数は `createItemStack` と同じく int の上限で切る）。
+  - 読み込み: `mixins.ae2opti.gregtech.json`（`gregtech` があるときだけ、`"required": false`）。丸ごとの切り替えは `mixins.gregtechMe`。
+  - 確認済み: スタブでのコンパイルと、比較の単体テスト（同じ・数/メタ/NBT/capability/アイテム違い・数 0・null・int を超える数）。
+  - `// 要ローカル検証`: 起動ログに `ExportOnlyAEItemSlotMixin` の適用エラーが出ないこと。Stocking Bus の数の表示が元どおり動くこと（網の在庫を増やす・減らすと 2 秒以内に変わる）。材料が届いたら止まっていたマルチブロックが動き出すこと。flare で `RecipeMapMultiblockController` 側の `findRecipe` / `AbstractRecipeLogic.trySearchNewRecipe` が減ること。
+- [ ] 次の候補（確認待ち）: 一覧に無い物だけ網をたどらない（SIMULATE の前に `findPrecise` で無ければ null。安全側で、ずれても表示が遅れるだけ）。
+- [ ] 次の候補（確認待ち）: `MEInventoryHandler.passesBlackOrWhitelist` → `PrecisePriorityList.isEmpty`（その8 で約1.1%）。Stocking の取り出しでもストレージバスごとに通る。
+
 ## 優先度3：AE2 Fluid Crafting の Fluid Level Maintainer（4.1%）
 
 - [ ] `onStorageUpdate` がストレージの更新イベントのたびに `doWork` を呼んでいます（3.7%）。その先の `MultiCraftingTracker.handleCrafting` が、毎回 `CraftingJob` を生成します（3.3%）。

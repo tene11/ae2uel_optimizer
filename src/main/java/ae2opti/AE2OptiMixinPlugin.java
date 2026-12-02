@@ -18,7 +18,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * mixins.ae2opti*.json（本体・ターミナル・Platform・Better P2P・DE・PackagedDraconic）の "plugin"。cfg の {@code mixins} カテゴリを見て、オフになっている mixin を適用しない。
+ * mixins.ae2opti*.json（本体・ターミナル・Platform・Better P2P・DE・PackagedDraconic・GregTech）の "plugin"。cfg の {@code mixins} カテゴリを見て、オフになっている mixin を適用しない。
  *
  * <p>late mixin が読み込まれる時点では、Forge の @Config（{@link AE2OptiConfig}）はまだ読み込まれていない。
  * そのため、ここでは config/ae2uel_optimizer.cfg を {@link Configuration} で直接読む。
@@ -77,6 +77,8 @@ public class AE2OptiMixinPlugin implements IMixinConfigPlugin {
         KEYS.put("TileCraftingInjectorMixin", "draconicEvolution");
         KEYS.put("TileEnergyPylonMixin", "draconicEvolution");
         KEYS.put("EnergyStorageMarkedInjectorMixin", "packagedDraconic");
+        // mixins.ae2opti.gregtech.json（GregTech CEu があるときだけ読まれる）
+        KEYS.put("ExportOnlyAEItemSlotMixin", "gregtechMe");
     }
 
     /** 項目名 → オンかどうか。onLoad で一度だけ読む。 */

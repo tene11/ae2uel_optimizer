@@ -9,7 +9,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 /**
  * config/ae2uel_optimizer.cfg の中身（ファイル名は {@link AE2OptiMixinPlugin#CONFIG_NAME}）。
  *
- * category = "" にしているので、下の static フィールド（energy / crafting / p2p / grid / terminal / storage / debug / mixins）が
+ * category = "" にしているので、下の static フィールド（energy / crafting / p2p / grid / terminal / storage / gregtech / debug / mixins）が
  * そのまま cfg の一番上のカテゴリになる（Forge がフィールド名を小文字にして使う）。
  * カテゴリの中の項目は、各クラスの public な「static でない」フィールド。
  *
@@ -39,6 +39,9 @@ public class AE2OptiConfig {
 
     @Config.Comment("Item/fluid transfer and storage bus optimizations.")
     public static final Storage storage = new Storage();
+
+    @Config.Comment("GregTech CEu ME hatches and buses. Only used when GregTech CEu is installed.")
+    public static final Gregtech gregtech = new Gregtech();
 
     @Config.Comment("Debug tools. Leave these off for normal play.")
     public static final Debug debug = new Debug();
@@ -455,6 +458,16 @@ public class AE2OptiConfig {
         public boolean cacheDrawerStacks = true;
     }
 
+    public static class Gregtech {
+        @Config.Comment({
+                "[G-1] ME Stocking Bus: do not tell the multiblock that a slot changed when the amount read from the ME network is the same.",
+                "The bus re-reads all 16 slots every updateIntervals ticks (and, with Nomi Labs, before every recipe start).",
+                "GregTech CEu reported every slot as changed each time, so a multiblock waiting for inputs searched its recipes again.",
+                "Same items and amounts as vanilla GregTech CEu (fluid hatches already did this). Needs mixins.gregtechMe."
+        })
+        public boolean skipUnchangedStock = true;
+    }
+
     public static class Debug {
         @Config.Comment({
                 "[1-E] Detect quartz fiber crosstalk: log when a grid merge puts both the inner and the outer node",
@@ -566,6 +579,13 @@ public class AE2OptiConfig {
         })
         @Config.RequiresMcRestart
         public boolean packagedDraconic = true;
+
+        @Config.Comment({
+                "GregTech CEu ME hatches and buses (ExportOnlyAEItemSlot): the gregtech.* settings.",
+                "Only loaded when GregTech CEu is installed."
+        })
+        @Config.RequiresMcRestart
+        public boolean gregtechMe = true;
     }
 
     @Mod.EventBusSubscriber(modid = Tags.MOD_ID)
