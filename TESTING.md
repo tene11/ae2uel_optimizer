@@ -11,6 +11,7 @@ How AE2UEL Optimizer was tested and how its performance was measured.
 ### Test environment (2026/12/02)
 
 Tests are done on a late-game Nomi-CEu world.
+
 Test world: [TestingWorld v1](https://github.com/tene11/ae2uel_optimizer/releases/tag/testing-world-v1)
 
 **Versions**
@@ -123,6 +124,7 @@ Heavy crafting (32 Heart Of A Universe), AE2UEL Optimizer 1.1.0, measured on 202
 ### テスト環境 (2026/12/02)
 
 テストにはNomi-CEu の最終盤のワールドで行っています。
+
 検証ワールド: [TestingWorld v1](https://github.com/tene11/ae2uel_optimizer/releases/tag/testing-world-v1)
 
 
