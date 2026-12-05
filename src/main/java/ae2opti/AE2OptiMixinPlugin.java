@@ -83,7 +83,8 @@ public class AE2OptiMixinPlugin implements IMixinConfigPlugin {
     private final Map<String, Boolean> enabled = new HashMap<>();
 
     /**
-     * 既定でオフの項目（cfg に無いときもオフとして扱う）。{@link AE2OptiConfig.Mixins} の既定値とそろえること。
+     * 既定でオフの項目（cfg に無いときもオフとして扱う）。{@link AE2OptiConfig.Mixins} の既定値と、
+     * AE2OptiMixinLoader#isPlatformEnabled の既定値（オフ）にそろえること。
      * <ul>
      *     <li>platform … NAE2 や AE2Enhanced が appeng.util.Platform を早く読み込むので、たいていの環境で効かない。
      *     オンにしても効かない環境では、ログに警告が出るだけ。</li>
@@ -98,7 +99,8 @@ public class AE2OptiMixinPlugin implements IMixinConfigPlugin {
 
     /**
      * cfg の {@code mixins} カテゴリを読んで「項目名 → オンかどうか」を返す。読めない項目は入れない（既定値は {@link #defaultFor}）。
-     * {@link AE2OptiMixinLoader} からも使う（設定ごと読み込まないかを決めるため）。
+     * {@link AE2OptiMixinLoader} からは使わないこと（ローダーから読み込むと ClassCircularityError になる。issue #2）。
+     * ローダーは mixins.platform だけを {@code AE2OptiMixinLoader#isPlatformEnabled} で別に読む。
      */
     public static Map<String, Boolean> readEnabled() {
         final Map<String, Boolean> result = new HashMap<>();
