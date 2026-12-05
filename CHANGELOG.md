@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.1.1]
 
 ### Fixed
 - The game could log `ClassCircularityError: ae2opti/AE2OptiMixinPlugin` at startup (seen with MixinBooter 12.6), and then the `mixins.*` switches in the config were ignored for `mixins.ae2opti.json` and `mixins.ae2opti.terminal.json` (everything in them was applied, even when turned off) (#2). The late mixin loader now reads `mixins.platform` from the config file by itself instead of loading the mixin plugin class.
